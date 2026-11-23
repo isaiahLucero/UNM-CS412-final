@@ -164,7 +164,10 @@ function seededRandom(seed) {
 // Scatters coral clusters and vents across the floor. bounds = [minX, maxX, minZ, maxZ].
 // keepClear = zones nothing should land in (other props, the player's start), as { x, z, r }.
 // Each piece stays at least spacing metres from the others. Their keep-out zones end up in seaLife.obstacles.
-export function scatterScenery(seaLife, { corals = 40, vents = 10, bounds, floorY = 0, keepClear = [], spacing = 7, seed = 412 }) {
+// groundAt(x, z) = how high the floor is at that spot, so each piece sits on it (e.g. seabed.heightAt).
+// Without it everything sits at floorY.
+export function scatterScenery(seaLife, { corals = 40, vents = 10, bounds, floorY = 0, groundAt = () => floorY,
+                                          keepClear = [], spacing = 7, seed = 412 }) {
   const rand = seededRandom(seed);
   const placed = [...keepClear];
   const free = (x, z, r) => placed.every(p => Math.hypot(x - p.x, z - p.z) > r + p.r + spacing / 2);
@@ -175,7 +178,7 @@ export function scatterScenery(seaLife, { corals = 40, vents = 10, bounds, floor
       const z = bounds[2] + rand() * (bounds[3] - bounds[2]);
       const size = 0.8 + rand() * 0.6;   // 0.8 to 1.4 times normal size
       if (!free(x, z, radius * size)) continue;
-      add(x, z, floorY, size);
+      add(x, z, groundAt(x, z), size);
       placed.push({ x, z, r: radius * size });
       i++;
     }

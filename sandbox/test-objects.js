@@ -1,4 +1,4 @@
-// Sandbox props: a flat seafloor with grid lines plus a few reference objects
+// Sandbox props: grid lines plus a few reference objects (the seafloor is src/seabed)
 // for judging speed, turning and depth. Placeholders only — the real ocean
 // scene, fish and coral belong to teammates.
 
@@ -26,13 +26,6 @@ export function buildTestScene() {
   const items = [];
   const put = (mesh, material, ...m) => items.push({ mesh, material, matrix: compose(...m) });
 
-  // Seafloor: one big slab (top face at FLOOR_Y) + grid lines every 5 m.
-  const SIZE = 120, STEP = 5;
-  put('cube', M.sand, translate(0, FLOOR_Y - 0.5, 0), scale(SIZE, 0.5, SIZE));
-  for (let x = -SIZE; x <= SIZE; x += STEP) {
-    put('cube', M.grid, translate(x, FLOOR_Y + 0.005, 0), scale(0.04, 0.005, SIZE));
-    put('cube', M.grid, translate(0, FLOOR_Y + 0.005, x), scale(SIZE, 0.005, 0.04));
-  }
 
   // Rocks (squashed spheres)
   for (const [x, z, s, r, m] of [
