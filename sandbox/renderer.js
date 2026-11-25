@@ -175,6 +175,16 @@ export function createRenderer(canvas) {
     plane: createMesh(gl, createPlane())
   };
 
+  // Add custom underwater shapes
+ function addMesh(name, shape) {
+  const count = shape.positions.length / 3;
+
+  shape.texCoords = shape.texCoords || new Float32Array(count * 2);
+  shape.tangents = shape.tangents || new Float32Array(count * 3);
+
+  meshes[name] = createMesh(gl, shape);
+}
+
   gl.enable(gl.DEPTH_TEST);
   gl.disable(gl.CULL_FACE);
   gl.clearColor(...FOG_COLOR, 1);
@@ -233,7 +243,7 @@ export function createRenderer(canvas) {
     gl.useProgram(program);
   }
 
-  return { gl, beginFrame, drawMesh, drawWater };
+  return { gl, beginFrame, drawMesh, drawWater, addMesh };
 }
 
 function compile(gl, type, source) {

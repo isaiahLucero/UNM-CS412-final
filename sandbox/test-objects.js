@@ -37,7 +37,7 @@ export function buildTestScene() {
 
   // SeaTop : 
   put('plane', M.water, translate(0, 42, 0));
-
+/*
   // Rocks (squashed spheres)
   for (const [x, z, s, r, m] of [
     [-8, -14, 2.2, 0.4, M.rock], [10, -22, 3.0, 1.2, M.rockDark], [-16, 6, 2.6, 2.0, M.rock],
@@ -56,6 +56,6 @@ export function buildTestScene() {
   put('cube', M.crate, translate(2, FLOOR_Y + 0.35, -12), rotateY(0.5), scale(0.35, 0.35, 0.35));
   put('sphere', M.buoy, translate(-6, 7, -18), scale(0.6, 0.6, 0.6));
   put('cylinder', M.rockDark, translate(-6, 3.3, -18), rotateZ(0.02), scale(0.03, 3.3, 0.03));
-
+*/
   return items;
 }

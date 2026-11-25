@@ -6,6 +6,11 @@ import { compose, translate, scale, rotateX, add } from '../src/math/transforms.
 import { createRenderer } from './renderer.js';
 import { FollowCamera } from './follow-camera.js';
 import { buildTestScene, FLOOR_Y } from './test-objects.js';
+import '../src/underwater-world/ocean-math.js';
+import '../src/underwater-world/ocean-shapes.js';
+import '../src/underwater-world/ocean-objects.js';
+import '../src/underwater-world/ocean-layout.js';
+import '../src/underwater-world/ocean-spawn.js';
 
 const canvas = document.getElementById('glcanvas');
 const fatal = document.getElementById('fatal');
@@ -26,6 +31,19 @@ const sub = new Submarine({
 const controls = new KeyboardControls();
 const camera = new FollowCamera(canvas, { floorY: FLOOR_Y });
 const scene = buildTestScene();
+
+// Add custom underwater shapes
+const shapes = window.UnderwaterWorld.geometry;
+renderer.addMesh('triangle', shapes.createTriangle());
+renderer.addMesh('crystal', shapes.createCrystal());
+
+// Create and place ocean floor objects
+const ocean = window.UnderwaterWorld.createOceanObjects();
+window.UnderwaterWorld.placeOceanFloor(ocean, FLOOR_Y);
+
+// Create and position fish and squid
+const oceanSpawn = window.UnderwaterWorld.createOceanSpawner(ocean, FLOOR_Y);
+oceanSpawn.update(sub.getPosition());
 
 const debugToggle = document.getElementById('showDebug');
 const markerMat = (emissive) => ({ color: [0, 0, 0], diffuse: 0, specular: 0, shininess: 1, emissive });
@@ -65,6 +83,7 @@ function frame(ms) {
   last = t;
 
   sub.update(dt, controls.getInput());
+  oceanSpawn.update(sub.getPosition());
   const view = camera.update(dt, sub);
 
   // Sandbox lights ride along with the sub so it's always readable.
@@ -79,6 +98,21 @@ function frame(ms) {
     else renderer.drawMesh(item.mesh, item.matrix, item.material);
   }
   sub.forEachDrawable((mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material));
+
+  // Draw underwater objects
+ocean.forEachDrawable(t, (mesh, matrix, mat) => {
+  const material = {
+    color: mat.color,
+    diffuse: 0.85,
+    specular: 0.2,
+    shininess: 16,
+    emissive: mat.emission
+      ? mat.color.map(c => c * mat.emission)
+      : [0, 0, 0]
+  };
+
+  renderer.drawMesh(mesh, matrix, material);
+});
 
   if (debugToggle.checked) {
     // Claw grab point and light-mount beam axis, drawn from the public API only.
