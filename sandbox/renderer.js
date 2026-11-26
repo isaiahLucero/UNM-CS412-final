@@ -8,25 +8,39 @@ import { createCube, createCylinder, createSphere, createCone, createTorus }
 import { multiply, perspective, transformPoint } from '../src/math/transforms.js';
 import { shaderSettings } from './shaderUI.js';
 
+// Shared GLSL function for water rendering, used in both the main fragment shader 
+// and the sky dome shader. It computes a water color based on the view direction, 
+// camera depth, and a depth rate that controls how quickly the color changes with depth. 
 const SHARED_WATER_GLSL = `
 vec3 getDirectionalWaterColor(vec3 dir, vec3 baseWaterColor, float camDepth, float depthRate) {
-    float upFactor = smoothstep(-0.7, 0.7, dir.y);
+  // Normalized value based on camDepth and depthRate, 
+  // used to fade the surface color into the deep water color
+  float surfaceFade = exp(-depthRate * camDepth * 0.6);
 
-    vec3 abyssColor   = baseWaterColor * 0.25;
-    vec3 horizonColor = baseWaterColor;
+  // Dark water color at the bottom, 25% of the base water color or 75% darker
+  vec3 abyss = baseWaterColor * 0.25;
+  // Bright water color at the surface, 140-240% of the base water color or 40%-140% brighter,
+  // based on the surfaceFade factor, which fades to 1.0 as the camera approaches the surface
+  vec3 zenith = baseWaterColor * (1.0 + 1.4 * surfaceFade);
 
-    float surfaceProximity = exp(-depthRate * camDepth * 0.6);
-    vec3 zenithColor = baseWaterColor * (1.0 + 1.4 * surfaceProximity);
+  // Mix the colors based on the view direction's y component, 
+  // which represents the vertical angle of the view.
+  // Smoothstep clamps dir.y between -0.7 and 0.85
+  // giving us a 0.0 - 1.0 based on that, creating a smooth transition 
+  // between the abyss and zenith colors.
+  // There are two mixes: for when dir.y is below 0.0 (looking down) 
+  // and the other for when dir.y is above 0.0 (looking up).
+  -----------------------------------------------------------------------
+  vec3 color = mix(abyss, baseWaterColor, smoothstep(-0.7, 0.0, dir.y));
+  color = mix(color, zenith, smoothstep(0.0, 0.85, dir.y));
 
-    vec3 bottomToMid = mix(abyssColor, horizonColor, smoothstep(0.0, 0.5, upFactor));
-    vec3 gradColor   = mix(bottomToMid, zenithColor, smoothstep(0.5, 1.0, upFactor));
+  // Overhead sun-shaft glow near the surface (tinted by base water color so it fades properly)
+  float sunGlare = pow(max(dir.y, 0.0), 6.0) * 0.35 * surfaceFade;
+  color += baseWaterColor * sunGlare;
 
-    float sunGlow = pow(max(dir.y, 0.0), 6.0) * 0.25 * surfaceProximity;
-    gradColor += vec3(0.4, 0.7, 0.9) * sunGlow;
+  return color;
+}`;
 
-    return gradColor;
-}
-`;
 
 const VERTEX_SHADER = `#version 300 es
 precision highp float;
