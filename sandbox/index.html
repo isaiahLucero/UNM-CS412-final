@@ -29,6 +29,16 @@
     #fatal { position: absolute; inset: 0; display: none; place-items: center; background: #0c1320f0;
              color: #ffc3b4; padding: 30px; text-align: center; }
     @media (max-width: 720px) { #keys { display: none; } }
+
+    #shadingBtn { position: fixed; bottom: 12px; left: 12px; z-index: 10; }
+    #shading {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 340px; max-height: 80vh; overflow-y: auto;
+      z-index: 10;
+    }
+    #shading[hidden] { display: none; }
+    #shading input[type=range] { width: 120px; }
+    #shading output { width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
   </style>
 </head>
 <body>
@@ -61,6 +71,33 @@
     <h2 style="margin-top:10px">Claw tip (world)</h2>
     <pre id="hudTip" class="arm">–</pre>
     <label><input type="checkbox" id="showDebug" checked> Show claw tip &amp; beam axis</label>
+  </section>
+
+  <button id="shadingBtn">Shading</button>
+
+  <section class="panel" id="shading" hidden>
+    <h2>Shading</h2>
+
+    <h2>Sunlight absorption</h2>
+    <div class="row"><span>Red</span>   <input type="range" data-key="sigmaSun" data-i="0" min="0" max="0.4" step="0.005" value="0.15"><output></output></div>
+    <div class="row"><span>Green</span> <input type="range" data-key="sigmaSun" data-i="1" min="0" max="0.4" step="0.005" value="0.05"><output></output></div>
+    <div class="row"><span>Blue</span>  <input type="range" data-key="sigmaSun" data-i="2" min="0" max="0.4" step="0.005" value="0.02"><output></output></div>
+    <div class="row"><span>Ambient</span><input type="range" data-key="ambient" min="0" max="1" step="0.01" value="0"><output></output></div>
+
+    <h2>Haze</h2>
+    <div class="row"><span>Red</span>   <input type="range" data-key="sigmaView" data-i="0" min="0" max="0.2" step="0.002" value="0.05"><output></output></div>
+    <div class="row"><span>Green</span> <input type="range" data-key="sigmaView" data-i="1" min="0" max="0.2" step="0.002" value="0.035"><output></output></div>
+    <div class="row"><span>Blue</span>  <input type="range" data-key="sigmaView" data-i="2" min="0" max="0.2" step="0.002" value="0.025"><output></output></div>
+
+    <h2>Fog</h2>
+    <div class="row"><span>Density</span>      <input type="range" data-key="fogDensity" min="0" max="0.15" step="0.001" value="0.04"><output></output></div>
+    <div class="row"><span>Surface scale</span><input type="range" data-key="surfaceFog" min="0" max="1" step="0.01" value="0.3"><output></output></div>
+    <div class="row"><span>Deep scale</span>   <input type="range" data-key="deepFog" min="0" max="2" step="0.01" value="1"><output></output></div>
+
+    <h2>Water color</h2>
+    <div class="row"><span>Shallow</span><input type="color" data-key="shallowWater" value="#1973a6"></div>
+    <div class="row"><span>Deep</span>   <input type="color" data-key="deepWater" value="#00081f"></div>
+    <div class="row"><span>Depth rate</span><input type="range" data-key="colorDepthRate" min="0.005" max="0.2" step="0.001" value="0.03"><output></output></div>
   </section>
 
   <div id="fatal" role="alert"></div>

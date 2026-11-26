@@ -8,7 +8,7 @@ import { transformDirection, normalize, getTranslation } from '../math/transform
 
 export const SUBMARINE_DEFAULTS = {
   thrustAccel: 3.2,       // m/s² at full throttle (W/S)
-  verticalAccel: 2.4,     // m/s² at full ascend/descend (Space/Shift)
+  verticalAccel: 10.0,     // m/s² at full ascend/descend (Space/Shift)
   turnAccel: 2.4,         // rad/s² at full turn (A/D)
   forwardDamping: 0.8,    // 1/s along the hull's heading → top speed ≈ thrustAccel / forwardDamping
   lateralDamping: 4.0,    // 1/s sideways; much stronger so the sub doesn't slide after turning

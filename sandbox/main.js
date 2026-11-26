@@ -6,6 +6,8 @@ import { compose, translate, scale, rotateX, add } from '../src/math/transforms.
 import { createRenderer } from './renderer.js';
 import { FollowCamera } from './follow-camera.js';
 import { buildTestScene, FLOOR_Y } from './test-objects.js';
+import { initShadingUI } from './shaderUI.js';
+initShadingUI();
 
 const canvas = document.getElementById('glcanvas');
 const fatal = document.getElementById('fatal');
@@ -20,8 +22,8 @@ try {
 }
 
 const sub = new Submarine({
-  position: [0, 4, 6],
-  bounds: { minY: FLOOR_Y + 1.9, maxY: 40 }   // keep the stowed arm off the sandbox floor
+  position: [0, 0, 0],
+  bounds: { minY: FLOOR_Y + 1.9, maxY: 50 }   // keep the stowed arm off the sandbox floor
 });
 const controls = new KeyboardControls();
 const camera = new FollowCamera(canvas, { floorY: FLOOR_Y });
@@ -71,11 +73,14 @@ function frame(ms) {
   const p = sub.getPosition();
   renderer.beginFrame(view, [
     { position: add(p, [6, 10, 5]), color: [1.0, 0.92, 0.8] },
-    { position: add(p, [-8, 4, -7]), color: [0.35, 0.6, 0.9] }
-  ]);
+    { position: add(p, [-8, 4, -7]), color: [0.35, 0.6, 0.9] },
+    { position: [0.0, 60.0, 0.0], color: [1.0, 1.0, 1.0]}
+  ], camera.eye, t);
 
   for (const item of scene) renderer.drawMesh(item.mesh, item.matrix, item.material);
   sub.forEachDrawable((mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material));
+
+  renderer.drawSnow(performance.now() / 1000);
 
   if (debugToggle.checked) {
     // Claw grab point and light-mount beam axis, drawn from the public API only.
