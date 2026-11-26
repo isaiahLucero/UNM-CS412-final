@@ -29,6 +29,7 @@
     #fatal { position: absolute; inset: 0; display: none; place-items: center; background: #0c1320f0;
              color: #ffc3b4; padding: 30px; text-align: center; }
     @media (max-width: 720px) { #keys { display: none; } }
+
   </style>
 </head>
 <body>
@@ -46,7 +47,9 @@
       <tr><td class="arm">Wrist roll</td><td><kbd>N</kbd> <kbd>M</kbd></td></tr>
       <tr><td class="arm">Claw open / close</td><td><kbd>,</kbd> <kbd>.</kbd></td></tr>
       <tr><td class="arm">Stow arm</td><td><kbd>R</kbd></td></tr>
-      <tr><td class="muted">Camera</td><td class="muted">drag · wheel · dbl-click</td></tr>
+      <tr><td class="muted">Switch camera</td><td><kbd>C</kbd> first / third</td></tr>
+      <tr><td class="muted">Camera</td><td class="muted">drag · double-click reset</td></tr>
+      <tr><td class="muted">Zoom</td><td class="muted">mouse wheel (third-person)</td></tr>
     </table>
   </section>
 
@@ -55,6 +58,7 @@
     <div class="row"><span>Speed</span><span id="hudSpeed">–</span></div>
     <div class="row"><span>Height</span><span id="hudDepth">–</span></div>
     <div class="row"><span>Heading</span><span id="hudHeading">–</span></div>
+    <div class="row"><span>Camera</span><span id="hudCamera">Third-person</span></div>
     <div class="row"><span>Propeller</span><span id="hudProp">–</span></div>
     <h2 style="margin-top:10px">Arm joints</h2>
     <pre id="hudJoints" class="arm">–</pre>

@@ -30,6 +30,13 @@ const sub = new Submarine({
 });
 const controls = new KeyboardControls();
 const camera = new FollowCamera(canvas, { floorY: FLOOR_Y });
+
+// Press C to switch between first-person and third-person.
+window.addEventListener('keydown', e => {
+  if (e.code === 'KeyC' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    camera.toggleView();
+  }
+});
 const scene = buildTestScene();
 
 // Add custom underwater shapes
@@ -56,7 +63,8 @@ const hud = {
   heading: document.getElementById('hudHeading'),
   prop: document.getElementById('hudProp'),
   joints: document.getElementById('hudJoints'),
-  tip: document.getElementById('hudTip')
+  tip: document.getElementById('hudTip'),
+  camera: document.getElementById('hudCamera')
 };
 const fmt = (x, d = 1) => (x >= 0 ? '+' : '') + x.toFixed(d);
 const PAD = 7;
@@ -68,6 +76,7 @@ function updateHud() {
   hud.speed.textContent = `${sub.getSpeed().toFixed(2)} m/s`;
   hud.depth.textContent = `${pos[1].toFixed(1)} m above floor`;
   hud.heading.textContent = `${deg.toFixed(0)}°`;
+  hud.camera.textContent = camera.mode === 'first' ? 'First-person' : 'Third-person';
   hud.prop.textContent = `${sub.propRate.toFixed(1)} rad/s`;
   const j = sub.arm.getJointAngles();
   hud.joints.textContent =
@@ -82,7 +91,8 @@ function frame(ms) {
   const dt = Math.min(0.05, last ? t - last : 0);
   last = t;
 
-  sub.update(dt, controls.getInput());
+  const input = controls.getInput();
+  sub.update(dt, input);
   oceanSpawn.update(sub.getPosition());
   const view = camera.update(dt, sub);
 
@@ -114,7 +124,7 @@ ocean.forEachDrawable(t, (mesh, matrix, mat) => {
   renderer.drawMesh(mesh, matrix, material);
 });
 
-  if (debugToggle.checked) {
+  if (debugToggle.checked && camera.mode === 'third') {
     // Claw grab point and light-mount beam axis, drawn from the public API only.
     const tip = sub.arm.getClawTipPosition();
     renderer.drawMesh('sphere', compose(translate(...tip), scale(0.045, 0.045, 0.045)), CLAW_TIP_MAT);
