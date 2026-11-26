@@ -11,11 +11,14 @@ const VERTEX_SHADER = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPosition;
 layout(location=1) in vec3 aNormal;
+layout(location=2) in vec2 aTexCoord;   // texture coordinates (slot 2, same as createMesh)
 uniform mat4 uModelView;
 uniform mat4 uProjection;
 out vec3 vPosition;
 out vec3 vNormal;
+out vec2 vTexCoord;
 void main() {
+  vTexCoord = aTexCoord;                 // passed through untouched, the fragment shader looks them up
   vec4 p = uModelView * vec4(aPosition, 1.0);
   vPosition = p.xyz;
   // Inverse-transpose keeps normals correct under non-uniform part scaling.
@@ -27,6 +30,10 @@ const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 in vec3 vPosition;
 in vec3 vNormal;
+in vec2 vTexCoord;
+uniform sampler2D uTexture;   // the material's image, if it has one
+uniform bool uUseTexture;     // false = plain uColor, like before textures existed
+vec3 baseColor;               // this pixel's surface color, set at the top of main()
 uniform vec3 uLightPosA;      // eye space (converted in JS)
 uniform vec3 uLightPosB;
 uniform vec3 uLightColorA;
@@ -52,14 +59,16 @@ vec3 phongLight(vec3 N, vec3 V, vec3 lightPos, vec3 lightColor) {
     spec = pow(max(dot(R, V), 0.0), max(1.0, uShininess));
   }
   float attenuation = 1.0 / (1.0 + 0.02 * dist + 0.002 * dist * dist);
-  return attenuation * lightColor * (uColor * uDiffuse * ndotl + vec3(uSpecular * spec));
+  return attenuation * lightColor * (baseColor * uDiffuse * ndotl + vec3(uSpecular * spec));
 }
 
 void main() {
   vec3 N = normalize(vNormal);
   if (!gl_FrontFacing) N = -N;               // culling is off; light back faces sensibly
   vec3 V = normalize(-vPosition);
-  vec3 lit = uAmbient * uColor + uEmissive;
+  // Surface color: the texture's color at this spot if the material has one, otherwise the plain color
+  baseColor = uUseTexture ? texture(uTexture, vTexCoord).rgb : uColor;
+  vec3 lit = uAmbient * baseColor + uEmissive;
   lit += phongLight(N, V, uLightPosA, uLightColorA);
   lit += phongLight(N, V, uLightPosB, uLightColorB);
   float fog = 1.0 - exp(-uFogDensity * length(vPosition));
@@ -77,7 +86,7 @@ export function createRenderer(canvas) {
   const loc = {};
   for (const k of ['uModelView', 'uProjection', 'uLightPosA', 'uLightPosB', 'uLightColorA',
     'uLightColorB', 'uAmbient', 'uColor', 'uDiffuse', 'uSpecular', 'uShininess', 'uEmissive',
-    'uFogColor', 'uFogDensity']) loc[k] = gl.getUniformLocation(program, k);
+    'uFogColor', 'uFogDensity', 'uTexture', 'uUseTexture']) loc[k] = gl.getUniformLocation(program, k);
 
   const meshes = {
     cube: createMesh(gl, createCube()),
@@ -127,8 +136,37 @@ export function createRenderer(canvas) {
     gl.uniform1f(loc.uSpecular, mat.specular);
     gl.uniform1f(loc.uShininess, mat.shininess);
     gl.uniform3fv(loc.uEmissive, mat.emissive || [0, 0, 0]);
+    // A material can name a texture (mat.texture = a key given to addTexture). Until that image has
+    // loaded, or if it names none, the plain color is used.
+    const tex = mat.texture && textures[mat.texture];
+    gl.uniform1i(loc.uUseTexture, tex ? 1 : 0);
+    if (tex) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform1i(loc.uTexture, 0);   // the sampler reads from texture unit 0
+    }
     gl.bindVertexArray(mesh.vao);
     gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+  }
+
+  // Loads an image from url and registers it under key, so materials with texture: key get drawn with it.
+  // REPEAT lets texture coordinates past 1 wrap around, so one image tiles across a big surface.
+  // Mipmaps are smaller copies of the image used for far-away surfaces, so distant sand doesn't flicker.
+  const textures = {};
+  function addTexture(key, url) {
+    const image = new Image();
+    image.onload = () => {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      textures[key] = tex;
+    };
+    image.src = url;
   }
 
   // Registers an extra shape under a new key so drawMesh can draw it (e.g. the sea life's tapered vent).
@@ -137,7 +175,7 @@ export function createRenderer(canvas) {
     meshes[key] = createMesh(gl, data);
   }
 
-  return { gl, beginFrame, drawMesh, addMesh };
+  return { gl, beginFrame, drawMesh, addMesh, addTexture };
 }
 
 function compile(gl, type, source) {

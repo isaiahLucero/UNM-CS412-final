@@ -8,6 +8,7 @@
 //   seaLife.addCoral(x, z, floorY);           // scenery: placed once, returns its keep-out zone
 //   seaLife.addFish(fish);                    // creatures: drawn wherever fish.matrix says each frame
 //   seaLife.forEachDrawable(t, (mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material));
+//   (pass { offsets, center, radius } as a third argument to repeat the scenery across a repeating floor)
 
 import { compose, translate, scale, rotateX, rotateY, rotateZ } from '../math/transforms.js';
 import { cylinderObstacle, sway, bubbleAt } from './creatures.js';
@@ -56,9 +57,10 @@ const lip = w => scale(1.05 * w, 0.45 * w, 1.05 * w);
 
 // Makes an empty collection of sea life. Add scenery and creatures to it, then draw it every frame.
 export function createSeaLife() {
-  const parts = [];      // { mesh, material, model }: model is a matrix, or a function of time t for moving parts
+  const parts = [];      // { mesh, material, model, spot }: model is a matrix, or a function of time t for moving parts
   const obstacles = [];  // keep-out zones from addCoral / addVent, to hand to the fish
-  const add = (mesh, mat, model) => parts.push({ mesh, material: mat, model });
+  // spot = [x, z] where a piece of scenery stands (null for creatures), so scenery can be repeated and far copies skipped
+  const add = (mesh, mat, model, spot = null) => parts.push({ mesh, material: mat, model, spot });
 
   return {
     obstacles,
@@ -100,7 +102,8 @@ export function createSeaLife() {
     // size scales the whole cluster (1 = about 2 m tall). Returns its keep-out zone and also keeps it in obstacles.
     addCoral(x, z, floorY, size = 1) {
       const base = compose(translate(x, floorY, z), scale(size, size, size));
-      add('sphere', M.rock, compose(base, scale(0.9, 0.25, 0.75)));
+      const spot = [x, z];
+      add('sphere', M.rock, compose(base, scale(0.9, 0.25, 0.75)), spot);
       CORAL_TUBES.forEach(([tx, tz, w, h, leanZ, leanX], i) => {
         // sway (creatures.js) adds a small wobble to each tube's resting lean, pivoting at its base
         // so it stays planted in the mound. The seed (i + x) gives each tube, and each cluster, its own timing.
@@ -108,8 +111,8 @@ export function createSeaLife() {
           const [swayZ, swayX] = sway(t, i + x);
           return compose(base, translate(tx, 0, tz), rotateZ(leanZ + swayZ), rotateX(leanX + swayX));
         };
-        add('cylinder', M.coralTube, t => compose(footing(t), translate(0, h, 0), scale(w, h, w)));
-        add('torus', M.coralRim, t => compose(footing(t), translate(0, 2 * h, 0), lip(w)));
+        add('cylinder', M.coralTube, t => compose(footing(t), translate(0, h, 0), scale(w, h, w)), spot);
+        add('torus', M.coralRim, t => compose(footing(t), translate(0, 2 * h, 0), lip(w)), spot);
       });
       // Keep-out zone: 1.2 out from the center covers the mound and leaning tubes,
       // and the tallest tube reaches 2.1 above the floor. Both grow with size.
@@ -123,14 +126,15 @@ export function createSeaLife() {
     // size scales the whole vent (1 = about 2.5 m tall). Returns its keep-out zone and also keeps it in obstacles.
     addVent(x, z, floorY, size = 1) {
       const base = compose(translate(x, floorY, z), scale(size, size, size));
-      add('sphere', M.rock, compose(base, scale(0.95, 0.3, 0.8)));
+      const spot = [x, z];
+      add('sphere', M.rock, compose(base, scale(0.95, 0.3, 0.8)), spot);
       // Main chimney: 0.55 wide at the bottom, so 0.55 × 0.45 ≈ 0.25 at the top, where the lip goes
-      add('seaVent', M.vent, compose(base, translate(0, 1.2, 0), scale(0.55, 1.2, 0.55)));
-      add('torus', M.lava, compose(base, translate(0, 2.4, 0), lip(0.25)));
+      add('seaVent', M.vent, compose(base, translate(0, 1.2, 0), scale(0.55, 1.2, 0.55)), spot);
+      add('torus', M.lava, compose(base, translate(0, 2.4, 0), lip(0.25)), spot);
       // Side chimney: 0.3 wide at the bottom, 0.3 × 0.45 ≈ 0.135 at the top, leaning out a little
       const side = compose(base, translate(0.55, 0, 0.25), rotateZ(-0.2));
-      add('seaVent', M.vent, compose(side, translate(0, 0.55, 0), scale(0.3, 0.55, 0.3)));
-      add('torus', M.lava, compose(side, translate(0, 1.1, 0), lip(0.135)));
+      add('seaVent', M.vent, compose(side, translate(0, 0.55, 0), scale(0.3, 0.55, 0.3)), spot);
+      add('torus', M.lava, compose(side, translate(0, 1.1, 0), lip(0.135)), spot);
 
       // Bubbles out of the main chimney: its lip is 2.4 above the floor (times size), and they rise
       // 4 units (times size) before starting over. bubbleAt (creatures.js) says where each one is.
@@ -140,7 +144,7 @@ export function createSeaLife() {
           const { pos, radius } = bubbleAt(t, i, BUBBLE_COUNT, top, 4 * size);
           const r = radius * size;
           return compose(translate(...pos), scale(r, r, r));
-        });
+        }, spot);
       }
       // Keep-out zone: centered a little toward the side chimney, 1.1 out covers both chimneys,
       // and the main lip reaches 2.5 above the floor. All grow with size.
@@ -151,8 +155,18 @@ export function createSeaLife() {
 
     // Hands every piece to draw(meshKey, worldMatrix, material), same as sub.forEachDrawable.
     // t = seconds since the page started, for the swaying and bubbles.
-    forEachDrawable(t, draw) {
-      for (const p of parts) draw(p.mesh, typeof p.model === 'function' ? p.model(t) : p.model, p.material);
+    // Creatures are drawn once, wherever they are. Scenery is drawn once per offset ([dx, dz], e.g. the seabed's
+    // tilesAround), so it repeats along with a repeating floor; copies more than `radius` metres from `center`
+    // (seen from above) are skipped since the fog hides them. With no options, everything is drawn once, as placed.
+    forEachDrawable(t, draw, { offsets = [[0, 0]], center = null, radius = 150 } = {}) {
+      for (const p of parts) {
+        const model = typeof p.model === 'function' ? p.model(t) : p.model;
+        if (!p.spot) { draw(p.mesh, model, p.material); continue; }
+        for (const [dx, dz] of offsets) {
+          if (center && Math.hypot(p.spot[0] + dx - center[0], p.spot[1] + dz - center[2]) > radius) continue;
+          draw(p.mesh, dx || dz ? compose(translate(dx, 0, dz), model) : model, p.material);
+        }
+      }
     }
   };
 }

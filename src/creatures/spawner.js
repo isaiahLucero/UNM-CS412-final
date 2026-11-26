@@ -166,11 +166,15 @@ function seededRandom(seed) {
 // Each piece stays at least spacing metres from the others. Their keep-out zones end up in seaLife.obstacles.
 // groundAt(x, z) = how high the floor is at that spot, so each piece sits on it (e.g. seabed.heightAt).
 // Without it everything sits at floorY.
+// wrap = how many metres the floor repeats every (e.g. seabed.size), so spacing is also kept across the
+// edges where one repeat meets the next. 0 = the floor doesn't repeat.
 export function scatterScenery(seaLife, { corals = 40, vents = 10, bounds, floorY = 0, groundAt = () => floorY,
-                                          keepClear = [], spacing = 7, seed = 412 }) {
+                                          keepClear = [], spacing = 7, seed = 412, wrap = 0 }) {
   const rand = seededRandom(seed);
   const placed = [...keepClear];
-  const free = (x, z, r) => placed.every(p => Math.hypot(x - p.x, z - p.z) > r + p.r + spacing / 2);
+  // gap along one axis, the short way around if the floor repeats (same idea as the seabed's pits)
+  const gap = d => wrap ? d - wrap * Math.round(d / wrap) : d;
+  const free = (x, z, r) => placed.every(p => Math.hypot(gap(x - p.x), gap(z - p.z)) > r + p.r + spacing / 2);
 
   const place = (count, add, radius) => {
     for (let i = 0, tries = 0; i < count && tries < count * 50; tries++) {

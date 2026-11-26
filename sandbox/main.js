@@ -10,7 +10,7 @@ import { cylinderObstacle } from '../src/creatures/creatures.js';
 import { createSpawner, scatterScenery } from '../src/creatures/spawner.js';
 import { createSeaLife } from '../src/creatures/sea-life.js';
 import { SEA_MESHES } from '../src/creatures/sea-shapes.js';
-import { createSeabed, SEABED_MESH } from '../src/seabed/seabed.js';
+import { createSeabed, SEABED_MESH, SAND_TEXTURE, SAND_IMAGE } from '../src/seabed/seabed.js';
 
 const canvas = document.getElementById('glcanvas');
 const fatal = document.getElementById('fatal');
@@ -40,13 +40,14 @@ const propZones = [
 ].map(([x, z, r, top]) => cylinderObstacle(x, z, r, FLOOR_Y + top));
 
 
-// ---------- Seabed: dunes and pits instead of a flat floor (src/seabed) ----------
+// ---------- Seabed: an endless floor of dunes and pits (src/seabed) ----------
 const seabed = createSeabed({
   floorY: FLOOR_Y,
   // no pits under the rocks, or around the sub's start and the coral and vents placed in front of it
   keepClear: [...propZones, { x: 0, z: -6, r: 18 }]
 });
 renderer.addMesh(SEABED_MESH, seabed.mesh);
+renderer.addTexture(SAND_TEXTURE, SAND_IMAGE);   // the sand image; plain sand color shows until it loads
 // ---------- end of seabed setup ----------
 
 
@@ -56,7 +57,8 @@ for (const [key, data] of Object.entries(SEA_MESHES)) renderer.addMesh(key, data
 
 const seaLife = createSeaLife();
 
-// A few pieces right in front of the starting spot, then more scattered across the whole floor.
+// A few pieces right in front of the starting spot, then more scattered across one seabed tile.
+// The scenery repeats along with the floor tiles, so there's coral and vents wherever you go.
 // Each one sits on the seabed (heightAt). scatterScenery keeps clear of the props, the pits,
 // these pieces and the sub's start (0, 6).
 seaLife.addCoral(-4, -5, seabed.heightAt(-4, -5));
@@ -65,18 +67,28 @@ seaLife.addVent(-12, -18, seabed.heightAt(-12, -18), 1.3);
 seaLife.addVent(12, -4, seabed.heightAt(12, -4));
 scatterScenery(seaLife, {
   corals: 40, vents: 10, floorY: FLOOR_Y, groundAt: seabed.heightAt,
-  bounds: [-110, 110, -110, 110],                     // the floor is 240 m across; stay a little inside its edge
+  bounds: [-120, 120, -120, 120], wrap: seabed.size,  // one 240 m tile, keeping spacing across its edges
   keepClear: [...propZones, ...seabed.pits, ...seaLife.obstacles, { x: 0, z: 6, r: 4 }]
 });
-const obstacles = [...seaLife.obstacles, ...propZones];
+
+// Keep-out zones the fish swerve around: the coral and vents in the tiles around the sub (they repeat
+// with the floor), plus the rocks. Rebuilt only when the sub moves into a new tile.
+let obstacles = [], obstaclesTile = '';
+function updateObstacles(pos) {
+  const tile = seabed.tileIndex(pos).join();
+  if (tile === obstaclesTile) return;
+  obstaclesTile = tile;
+  obstacles = [...propZones, ...seabed.tilesAround(pos).flatMap(([dx, dz]) =>
+    seaLife.obstacles.map(o => ({ ...o, x: o.x + dx, z: o.z + dz })))];
+}
+updateObstacles(sub.getPosition());
 
 // The crowd of fish, schools and jellyfish that lives around the sub and gets recycled as you explore
 const spawner = createSpawner(seaLife, {
   center: () => sub.getPosition(),
   floorY: FLOOR_Y,
   ceilingY: 40,                                       // same as the sub's maxY, the top of the water here
-  bounds: [-110, 110, -110, 110],
-  obstacles
+  obstacles                                           // no bounds: the floor never ends
 });
 
 // The sub, in the shape creatures swerve around (anything with pos and size). pos is refreshed every frame.
@@ -126,6 +138,7 @@ function frame(ms) {
 
   // Sea life: recycle creatures that fell far behind, then move them all (they swerve around the sub too)
   subForFish.pos = sub.getPosition();
+  updateObstacles(subForFish.pos);
   spawner.update(dt, { obstacles, others: [subForFish] });
 
   // Sandbox lights ride along with the sub so it's always readable.
@@ -136,9 +149,10 @@ function frame(ms) {
   ]);
 
   for (const item of scene) renderer.drawMesh(item.mesh, item.matrix, item.material);
-  seabed.forEachDrawable((mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material));  // seabed
+  seabed.forEachDrawable((mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material), p);  // seabed tiles around the sub
   sub.forEachDrawable((mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material));
-  seaLife.forEachDrawable(t, (mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material));  // sea life
+  seaLife.forEachDrawable(t, (mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material),
+                          { offsets: seabed.tilesAround(p), center: p });  // sea life, scenery repeated with the floor
 
   if (debugToggle.checked) {
     // Claw grab point and light-mount beam axis, drawn from the public API only.
@@ -157,4 +171,4 @@ requestAnimationFrame(frame);
 
 // Let teammates poke at it from the console: window.sub.getForward(), etc.
 window.sub = sub;
-window.sea = { spawner, seaLife, obstacles, seabed };
+window.sea = { spawner, seaLife, seabed, obstacles: () => obstacles };
