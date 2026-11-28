@@ -174,9 +174,8 @@ export function createRenderer(canvas) {
   const loc = {};
   for (const k of ['uModelView', 'uProjection', 'uLightPosA', 'uLightPosB', 'uLightColorA',
     'uLightColorB', 'uAmbient', 'uColor', 'uDiffuse', 'uSpecular', 'uShininess', 'uEmissive',
-    'uFogColor', 'uFogDensity', 'uTexture', 'uUseTexture']) loc[k] = gl.getUniformLocation(program, k);
+    'uFogColor', 'uFogDensity', 'uTexture', 'uUseTexture']) loc[k] = gl.getUniformLocation(program, k); 
 
-    'uFogColor', 'uFogDensity']) loc[k] = gl.getUniformLocation(program, k); 
   const meshes = {
     cube: createMesh(gl, createCube()),
     cylinder: createMesh(gl, createCylinder(36, 1)),
@@ -269,13 +268,6 @@ export function createRenderer(canvas) {
     image.src = url;
   }
 
-  // Registers an extra shape under a new key so drawMesh can draw it (e.g. the sea life's tapered vent).
-  // data is the same format as the primitives: { positions, normals, tangents, texCoords, indices }.
-  function addMesh(key, data) {
-    meshes[key] = createMesh(gl, data);
-  }
-
-  return { gl, beginFrame, drawMesh, addMesh, addTexture };
   function drawWater(meshKey, world, mat, t){
     gl.useProgram(waterProgram);
     const waterMesh = meshes[meshKey]; 
@@ -290,7 +282,13 @@ export function createRenderer(canvas) {
     gl.useProgram(program);
   }
 
-  return { gl, beginFrame, drawMesh, drawWater, addMesh };
+  // Registers an extra shape under a new key so drawMesh can draw it (e.g. the sea life's tapered vent).
+  // data is the same format as the primitives: { positions, normals, tangents, texCoords, indices }.
+  function addMesh(key, data) {
+    meshes[key] = createMesh(gl, data);
+  }
+
+  return { gl, beginFrame, drawMesh, drawWater, addMesh, addTexture };
 }
 
 function compile(gl, type, source) {
