@@ -19,10 +19,10 @@
       creatures.push(fish);
     }
 
-    // Create 6 squids
-    for (let i = 0; i < 6; i++) {
+    // Create 8 squids
+    for (let i = 0; i < 8; i++) {
       let squid = ocean.addSquid(
-        0, floorY + 8, 0, 0.25, i
+        0, floorY + 8, 0, 0.45, i
       );
 
       creatures.push(squid);
