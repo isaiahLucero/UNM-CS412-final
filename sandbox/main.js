@@ -179,7 +179,10 @@ function frame(ms) {
   for (const item of scene) renderer.drawMesh(item.mesh, item.matrix, item.material);
   seabed.forEachDrawable((mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material), p);  // seabed tiles around the sub
   for (const item of scene) {
-    if(item.mesh == 'plane') renderer.drawWater(item.mesh, item.matrix, item.material, t);
+    if(item.mesh == 'plane'){
+      const seaMatrix = translate(p[0], 40, p[2]); // Keep sea moving with subs pos
+      renderer.drawWater(item.mesh, seaMatrix, item.material, t);
+    }
     else renderer.drawMesh(item.mesh, item.matrix, item.material);
   }
   sub.forEachDrawable((mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material));

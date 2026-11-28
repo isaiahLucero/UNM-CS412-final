@@ -12,6 +12,7 @@ in vec3 aPosition;
 in vec3 aNormal;
 
 uniform mat4 uModelView;
+uniform mat4 uWorld;
 uniform mat4 uProjection;
 uniform float t;
 
@@ -23,6 +24,8 @@ float random (vec2 st) {
 }
 
 void main() {
+  vec4 worldPos = uWorld * vec4(aPosition, 1.0);
+
   float summation = 0.0;
   float summationX = 0.0;
   float summationZ = 0.0;
@@ -35,9 +38,10 @@ void main() {
     float angle = random(vec2(float(i), 1.0)) * 6.28318;
     vec2 dir = vec2(cos(angle), sin(angle));
     
-    summation += amp * sin(dot(aPosition.xz, dir) * frequency + t * phase);
-    summationX += frequency * dir.x * amp * cos(dot(aPosition.xz, dir) * frequency + t * phase);
-    summationZ += frequency * dir.y * amp * cos(dot(aPosition.xz, dir) * frequency + t * phase);
+    float wavePhase = dot(worldPos.xz, dir) * frequency + t * phase;
+    summation += amp * sin(wavePhase);
+    summationX += frequency * dir.x * amp * cos(wavePhase);
+    summationZ += frequency * dir.y * amp * cos(wavePhase);
 
     amp *= 0.5;
     frequency *= 1.8;
@@ -168,7 +172,7 @@ export function createRenderer(canvas) {
   const waterProgram = makeProgram(gl, ABOVESEA_VS, ABOVESEA_FS);
   gl.useProgram(waterProgram);
   const watLoc = {};
-  for(const k of ['uModelView', 'uProjection', 'uLightPos', 'uColor', 
+  for(const k of ['uModelView', 'uWorld', 'uProjection', 'uLightPos', 'uColor', 
     't']) watLoc[k] = gl.getUniformLocation(waterProgram, k);
   gl.useProgram(program);
   const loc = {};
@@ -273,6 +277,7 @@ export function createRenderer(canvas) {
     const waterMesh = meshes[meshKey]; 
     if(!waterMesh) return;
     gl.uniformMatrix4fv(watLoc.uModelView, false, multiply(view, world));
+    gl.uniformMatrix4fv(watLoc.uWorld, false, world);
     gl.uniformMatrix4fv(watLoc.uProjection, false, projection);
     gl.uniform3fv(watLoc.uColor, mat.color);
     gl.uniform3fv(watLoc.uLightPos, transformPoint(view, [-150, 75, -150]));
