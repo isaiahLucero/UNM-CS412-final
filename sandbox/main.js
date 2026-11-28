@@ -11,6 +11,11 @@ import { createSpawner, scatterScenery } from '../src/creatures/spawner.js';
 import { createSeaLife } from '../src/creatures/sea-life.js';
 import { SEA_MESHES } from '../src/creatures/sea-shapes.js';
 import { createSeabed, SEABED_MESH, SAND_TEXTURE, SAND_IMAGE } from '../src/seabed/seabed.js';
+import '../src/underwater-world/ocean-math.js';
+import '../src/underwater-world/ocean-shapes.js';
+import '../src/underwater-world/ocean-objects.js';
+import '../src/underwater-world/ocean-layout.js';
+import '../src/underwater-world/ocean-spawn.js';
 
 const canvas = document.getElementById('glcanvas');
 const fatal = document.getElementById('fatal');
@@ -25,11 +30,18 @@ try {
 }
 
 const sub = new Submarine({
-  position: [0, 4, 6],
+  position: [0, 38, 6],
   bounds: { minY: FLOOR_Y + 1.9, maxY: 40 }   // keep the stowed arm off the sandbox floor
 });
 const controls = new KeyboardControls();
 const camera = new FollowCamera(canvas, { floorY: FLOOR_Y });
+
+// Press C to switch between first-person and third-person.
+window.addEventListener('keydown', e => {
+  if (e.code === 'KeyC' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    camera.toggleView();
+  }
+});
 const scene = buildTestScene();
 
 
@@ -95,6 +107,18 @@ const spawner = createSpawner(seaLife, {
 const subForFish = { pos: sub.getPosition(), size: 2.5 };
 // ---------- end of sea life setup ----------
 
+// Add custom underwater shapes
+const shapes = window.UnderwaterWorld.geometry;
+renderer.addMesh('triangle', shapes.createTriangle());
+renderer.addMesh('crystal', shapes.createCrystal());
+
+// Create and place ocean floor objects
+const ocean = window.UnderwaterWorld.createOceanObjects();
+window.UnderwaterWorld.placeOceanFloor(ocean, FLOOR_Y);
+
+// Create and position fish and squid
+const oceanSpawn = window.UnderwaterWorld.createOceanSpawner(ocean, FLOOR_Y);
+oceanSpawn.update(sub.getPosition());
 
 const debugToggle = document.getElementById('showDebug');
 const markerMat = (emissive) => ({ color: [0, 0, 0], diffuse: 0, specular: 0, shininess: 1, emissive });
@@ -107,7 +131,8 @@ const hud = {
   heading: document.getElementById('hudHeading'),
   prop: document.getElementById('hudProp'),
   joints: document.getElementById('hudJoints'),
-  tip: document.getElementById('hudTip')
+  tip: document.getElementById('hudTip'),
+  camera: document.getElementById('hudCamera')
 };
 const fmt = (x, d = 1) => (x >= 0 ? '+' : '') + x.toFixed(d);
 const PAD = 7;
@@ -119,6 +144,7 @@ function updateHud() {
   hud.speed.textContent = `${sub.getSpeed().toFixed(2)} m/s`;
   hud.depth.textContent = `${pos[1].toFixed(1)} m above floor`;
   hud.heading.textContent = `${deg.toFixed(0)}°`;
+  hud.camera.textContent = camera.mode === 'first' ? 'First-person' : 'Third-person';
   hud.prop.textContent = `${sub.propRate.toFixed(1)} rad/s`;
   const j = sub.arm.getJointAngles();
   hud.joints.textContent =
@@ -133,7 +159,9 @@ function frame(ms) {
   const dt = Math.min(0.05, last ? t - last : 0);
   last = t;
 
-  sub.update(dt, controls.getInput());
+  const input = controls.getInput();
+  sub.update(dt, input);
+  oceanSpawn.update(sub.getPosition());
   const view = camera.update(dt, sub);
 
   // Sea life: recycle creatures that fell far behind, then move them all (they swerve around the sub too)
@@ -150,11 +178,30 @@ function frame(ms) {
 
   for (const item of scene) renderer.drawMesh(item.mesh, item.matrix, item.material);
   seabed.forEachDrawable((mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material), p);  // seabed tiles around the sub
+  for (const item of scene) {
+    if(item.mesh == 'plane') renderer.drawWater(item.mesh, item.matrix, item.material, t);
+    else renderer.drawMesh(item.mesh, item.matrix, item.material);
+  }
   sub.forEachDrawable((mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material));
   seaLife.forEachDrawable(t, (mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material),
                           { offsets: seabed.tilesAround(p), center: p });  // sea life, scenery repeated with the floor
 
-  if (debugToggle.checked) {
+  // Draw underwater objects
+ocean.forEachDrawable(t, (mesh, matrix, mat) => {
+  const material = {
+    color: mat.color,
+    diffuse: 0.85,
+    specular: 0.2,
+    shininess: 16,
+    emissive: mat.emission
+      ? mat.color.map(c => c * mat.emission)
+      : [0, 0, 0]
+  };
+
+  renderer.drawMesh(mesh, matrix, material);
+});
+
+  if (debugToggle.checked && camera.mode === 'third') {
     // Claw grab point and light-mount beam axis, drawn from the public API only.
     const tip = sub.arm.getClawTipPosition();
     renderer.drawMesh('sphere', compose(translate(...tip), scale(0.045, 0.045, 0.045)), CLAW_TIP_MAT);
