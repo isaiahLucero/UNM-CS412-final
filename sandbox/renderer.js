@@ -17,16 +17,16 @@ vec3 getDirectionalWaterColor(vec3 dir, vec3 baseWaterColor, float camDepth, flo
   // used to fade the surface color into the deep water color
   float surfaceFade = exp(-depthRate * camDepth * 0.6);
 
-  // Dark water color at the bottom, 25% of the base water color or 75% darker
+  // Dark water color at the bottom, 25% of the base water color (75% darker)
   vec3 abyss = baseWaterColor * 0.25;
-  // Bright water color at the surface, 140-240% of the base water color or 40%-140% brighter,
-  // based on the surfaceFade factor, which fades to 1.0 as the camera approaches the surface
+  // Bright water color at the surface, 140-240% of the base water color (40%-140% brighter),
+  // based on the surfaceFade factor, which goes to 1.0 as the camera approaches the surface
   vec3 zenith = baseWaterColor * (1.0 + 1.4 * surfaceFade);
 
-  // Mix the colors based on the view direction's y component, 
+  // Mix the colors based on the view direction's y component (-1.0 to 1.0), 
   // which represents the vertical angle of the view.
   // Smoothstep clamps dir.y between -0.7 and 0.85
-  // giving us a 0.0 - 1.0 based on that, creating a smooth transition 
+  // giving us a 0.0 - 1.0 value based on that, creating a smooth transition 
   // between the abyss and zenith colors.
   // There are two mixes: for when dir.y is below 0.0 (looking down) 
   // and the other for when dir.y is above 0.0 (looking up).
@@ -66,27 +66,16 @@ precision highp float;
 in vec3 vPosition;
 in vec3 vNormal;
 in vec3 vWorldPos;
-uniform vec3 uLightPosA;      // eye space (converted in JS)
-uniform vec3 uLightPosB;
-uniform vec3 uLightColorA;
-uniform vec3 uLightColorB;
-uniform vec3 uSunLightViewPos;
-uniform vec3 uSunLightWorldPos;
-uniform vec3 uSunLightColor;
-uniform float uAmbient;
 uniform vec3 uColor;
+uniform vec3 uEmissive;
+const float uWaterSurfaceY = 40.0;
+out vec4 fragColor;
+
+// Blinn-Phong lighting model with the coefficients being uniform variables 
+uniform float uAmbient;
 uniform float uDiffuse;
 uniform float uSpecular;
 uniform float uShininess;
-uniform vec3 uEmissive;
-uniform vec3 uFogColor;
-uniform float uFogDensity;
-uniform float uTime;
-const float uWaterSurfaceY = 40.0;
-uniform vec3 uCamPos;
-out vec4 fragColor;
-
-// Blinn-Phong lighting model
 vec3 blinnPhongShading(vec3 lightPos, vec3 objectColor, vec3 lightColor,
                           vec3 normal, vec3 position) 
 {
@@ -166,7 +155,12 @@ uniform vec3  uSigmaView;
 uniform float uSurfaceFog;
 uniform float uDeepFog;
 uniform float uColorDepthRate;
-uniform vec3  uWaterFogColor;
+uniform vec3  uWaterColor;
+uniform vec3 uSunLightViewPos;
+uniform vec3 uSunLightColor;
+uniform float uFogDensity;
+uniform float uTime;
+uniform vec3 uCamPos;
 ${SHARED_WATER_GLSL}
 
 vec3 underWaterShading(float fragDepth, float camDepth) 
@@ -177,30 +171,26 @@ vec3 underWaterShading(float fragDepth, float camDepth)
   float fogScale = mix(uSurfaceFog, uDeepFog, normalizedCamDepth);
   vec3 viewDir = normalize(vWorldPos - uCamPos);
 
-  vec3 dirWaterColor = getDirectionalWaterColor(viewDir, uWaterFogColor, camDepth, uColorDepthRate);
+  vec3 dirWaterColor = getDirectionalWaterColor(viewDir, uWaterColor, camDepth, uColorDepthRate);
 
   // 1. Caustics
-  //vec3 worldN = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
-  float facingUp = max(normalize(vNormal).y, 0.0);   // only caustics on upward-facing surfaces
+  float facingUp = max(normalize(vNormal).y, 0.0);
 
   float c = caustic(vWorldPos.xz * 0.15, uTime);
-  float causticFade = exp(-0.05 * fragDepth);          // weaker the deeper the object is
+  float causticFade = exp(-0.05 * fragDepth);        
 
-  vec3 sun = uSunLightColor * transmittance(uSigmaSun, fragDepth);
-  sun *= 1.0 + 2.0 * c * facingUp * causticFade;       // the 2.0 is the strength
+  vec3 attenuatedSunLight = uSunLightColor * transmittance(uSigmaSun, fragDepth);
+  attenuatedSunLight *= 1.0 + 2.0 * c * facingUp * causticFade;
 
-  // 2. Determining the sunlight that reaches the object (depends on the object's depth)
-  //vec3 attenuatedSunLight = uSunLightcolor * transmittance(uSigmaSun, fragDepth);
+  // 2. Shading the object using the attenuated sunlight + blinn phong model
+  vec3 objectColor = blinnPhongShading(uSunLightViewPos, uColor, attenuatedSunLight, vNormal, vPosition);
 
-  // 3. Shading the object using the attenuated sunlight + blinn phong model
-  vec3 objectColor = blinnPhongShading(uSunLightViewPos, uColor, sun, vNormal, vPosition);
-
-  // 4. Determining the object's light that reaches the camera scaled by the fogScale
+  // 3. Determining the object's light that reaches the camera scaled by the fogScale
   // and then mixing object color with the water color based on the view transmittance
   vec3 viewT = transmittance(uSigmaView * fogScale, viewDistance); 
   vec3 underWaterColor = mix(dirWaterColor, objectColor, viewT);
 
-  // 6. Fog to blend objects in with the background (based on object's distance from camera)
+  // 4. Fog to blend objects in with the background (based on object's distance from camera)
   float fogDist = uFogDensity * fogScale * viewDistance;
   float fog = 1.0 - exp(-fogDist * fogDist);  
 
@@ -269,7 +259,7 @@ void main() {
 
 const SNOW_FS = `#version 300 es
 precision mediump float;
-uniform vec3  uWaterFogColor;
+uniform vec3  uWaterColor;
 uniform float uBrightness;
 in float vAlpha;
 out vec4 fragColor;
@@ -278,7 +268,7 @@ void main() {
   vec2 c = gl_PointCoord * 2.0 - 1.0;
   float d = dot(c, c);
   if (d > 1.0) discard;                       // round dot
-  vec3 color = mix(uWaterFogColor, vec3(0.85, 0.95, 1.0), uBrightness);
+  vec3 color = mix(uWaterColor, vec3(0.85, 0.95, 1.0), uBrightness);
   fragColor = vec4(color, (1.0 - d) * vAlpha); // soft edge
 }`;
 
@@ -303,7 +293,7 @@ precision highp float;
 in vec3 vWorldDir;
 out vec4 fragColor;
 
-uniform vec3 uWaterFogColor;
+uniform vec3 uWaterColor;
 uniform float uCamDepth;
 uniform float uColorDepthRate;
 
@@ -311,34 +301,9 @@ ${SHARED_WATER_GLSL}
 
 void main() {
     vec3 dir = normalize(vWorldDir);
-    vec3 color = getDirectionalWaterColor(dir, uWaterFogColor, uCamDepth, uColorDepthRate);
+    vec3 color = getDirectionalWaterColor(dir, uWaterColor, uCamDepth, uColorDepthRate);
     fragColor = vec4(color, 1.0);
 }`;
-
-export function drawSnow(time) {
-  gl.useProgram(snowProgram);
-  gl.uniformMatrix4fv(snowLoc.uView, false, view);
-  gl.uniformMatrix4fv(snowLoc.uProjection, false, projection);
-  gl.uniform3fv(snowLoc.uCamPos, frameState.camPosition);
-  gl.uniform1f(snowLoc.uTime, time);
-  gl.uniform1f(snowLoc.uBox, 50.0);
-  gl.uniform1f(snowLoc.uAmount, shaderSettings.snowAmount);
-  gl.uniform1f(snowLoc.uSize, shaderSettings.snowSize);
-  gl.uniform1f(snowLoc.uSinkSpeed, shaderSettings.snowSpeed);
-  gl.uniform1f(snowLoc.uFogDensity, shaderSettings.fogDensity);
-  gl.uniform1f(snowLoc.uFogScale, frameState.fogScale);
-  gl.uniform1f(snowLoc.uWaterSurfaceY, WATER_SURFACE_Y);
-  gl.uniform3fv(snowLoc.uWaterFogColor, frameState.water);
-  gl.uniform1f(snowLoc.uBrightness, shaderSettings.snowBrightness);
-
-  gl.enable(gl.BLEND);
-  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-  gl.depthMask(false);               // test against the scene, but don't write depth
-  gl.bindVertexArray(null);          // no attributes, positions come from gl_VertexID
-  gl.drawArrays(gl.POINTS, 0, SNOW_COUNT);
-  gl.depthMask(true);
-  gl.disable(gl.BLEND);
-}
 
 export function createRenderer(canvas) {  
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
@@ -346,14 +311,14 @@ export function createRenderer(canvas) {
 
   const program = makeProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER);
   const loc = {};
-  for (const k of ['uModel', 'uModelView', 'uProjection', 'uLightPosA', 'uLightPosB', 'uLightColorA',
-    'uLightColorB', 'uAmbient', 'uColor', 'uDiffuse', 'uSpecular', 'uShininess', 'uEmissive',
-    'uFogColor', 'uFogDensity', 'uCamPos', 'uSunLightViewPos', 'uSunLightWorldPos', 'uSunLightColor',
+  for (const k of ['uModel', 'uModelView', 'uProjection', 'uAmbient', 
+    'uColor', 'uDiffuse', 'uSpecular', 'uShininess', 'uEmissive',
+    'uFogDensity', 'uCamPos', 'uSunLightViewPos', 'uSunLightColor',
     'uSigmaSun', 'uSigmaView', 'uSurfaceFog', 'uDeepFog', 'uColorDepthRate', 
-    'uWaterFogColor', 'uTime', 'uDepthT']) loc[k] = gl.getUniformLocation(program, k);
+    'uWaterColor', 'uTime', 'uDepthT']) loc[k] = gl.getUniformLocation(program, k);
   const skyDomeProgram = makeProgram(gl, SKY_DOME_VS, SKY_DOME_FS);
   const skyDomeLoc = {};
-  for (const k of ['uProjection', 'uView', 'uCamPos', 'uWaterFogColor', 'uCamDepth', 'uColorDepthRate']) 
+  for (const k of ['uProjection', 'uView', 'uCamPos', 'uWaterColor', 'uCamDepth', 'uColorDepthRate']) 
     skyDomeLoc[k] = gl.getUniformLocation(skyDomeProgram, k);
 
   const meshes = {
@@ -400,7 +365,7 @@ export function createRenderer(canvas) {
     gl.uniformMatrix4fv(skyDomeLoc.uProjection, false, projection);
     gl.uniformMatrix4fv(skyDomeLoc.uView, false, view);
     gl.uniform3fv(skyDomeLoc.uCamPos, camPosition);
-    gl.uniform3fv(skyDomeLoc.uWaterFogColor, water);
+    gl.uniform3fv(skyDomeLoc.uWaterColor, water);
     gl.uniform1f(skyDomeLoc.uCamDepth, camDepth);
     gl.uniform1f(skyDomeLoc.uColorDepthRate, shaderSettings.colorDepthRate);
 
@@ -431,7 +396,7 @@ export function createRenderer(canvas) {
     gl.uniform1f(loc.uSurfaceFog, shaderSettings.surfaceFog);
     gl.uniform1f(loc.uDeepFog, shaderSettings.deepFog);
     gl.uniform1f(loc.uColorDepthRate, shaderSettings.colorDepthRate);
-    gl.uniform3fv(loc.uWaterFogColor, water);
+    gl.uniform3fv(loc.uWaterColor, water);
     gl.uniform1f(loc.uTime, time);
     frameState.water = water;
     frameState.fogScale = shaderSettings.surfaceFog + (shaderSettings.deepFog - shaderSettings.surfaceFog) * t;
@@ -462,7 +427,7 @@ export function createRenderer(canvas) {
   const snowLoc = {};
   for (const n of ['uView', 'uProjection', 'uCamPos', 'uTime', 'uBox', 'uAmount', 'uSize',
                   'uSinkSpeed', 'uFogDensity', 'uFogScale', 'uWaterSurfaceY',
-                  'uWaterFogColor', 'uBrightness'])
+                  'uWaterColor', 'uBrightness'])
     snowLoc[n] = gl.getUniformLocation(snowProgram, n);
 
   const frameState = { water: [0, 0, 0], fogScale: 1, camPosition: [0, 0, 0] };
@@ -487,7 +452,7 @@ function drawSnow(time) {
   gl.uniform1f(snowLoc.uFogDensity, shaderSettings.fogDensity);                
   gl.uniform1f(snowLoc.uFogScale, frameState.fogScale);
   gl.uniform1f(snowLoc.uWaterSurfaceY, 40.0);
-  gl.uniform3fv(snowLoc.uWaterFogColor, frameState.water);
+  gl.uniform3fv(snowLoc.uWaterColor, frameState.water);
   gl.uniform1f(snowLoc.uBrightness, SNOW.brightness);
 
   gl.enable(gl.BLEND);
