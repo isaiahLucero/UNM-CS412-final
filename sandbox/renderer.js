@@ -30,15 +30,15 @@ vec3 getDirectionalWaterColor(vec3 dir, vec3 baseWaterColor, float camDepth, flo
   // between the abyss and zenith colors.
   // There are two mixes: for when dir.y is below 0.0 (looking down) 
   // and the other for when dir.y is above 0.0 (looking up).
-  -----------------------------------------------------------------------
-  vec3 color = mix(abyss, baseWaterColor, smoothstep(-0.7, 0.0, dir.y));
-  color = mix(color, zenith, smoothstep(0.0, 0.85, dir.y));
+  //-----------------------------------------------------------------------
+  vec3 waterColor = mix(abyss, baseWaterColor, smoothstep(-0.7, 0.0, dir.y));
+  waterColor = mix(waterColor, zenith, smoothstep(0.0, 0.85, dir.y));
 
   // Overhead sun-shaft glow near the surface (tinted by base water color so it fades properly)
   float sunGlare = pow(max(dir.y, 0.0), 6.0) * 0.35 * surfaceFade;
-  color += baseWaterColor * sunGlare;
+  waterColor += baseWaterColor * sunGlare;
 
-  return color;
+  return waterColor;
 }`;
 
 
@@ -114,13 +114,14 @@ vec3 transmittance(vec3 sigma, float distance)
   return exp(-sigma * distance);
 }
 
-// Pseudo-random number from a 2D point (no sin, so it's stable across GPUs)
+// Pseudo-random number from a 2D point
 float hash21(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
 
+// 
 float noise(vec2 p) {
   vec2 i = floor(p);               // which grid cell we're in
   vec2 f = fract(p);               // position inside the cell, 0 to 1
@@ -134,14 +135,31 @@ float noise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);      // blend the corners
 }
 
+// The ridge function takes a 2D point and returns a value that 
+// is high where the noise is near 0.5 and low where the noise is near 0 or 1,
+// this value is used to brighten spots. Alongside the noise function,
+// it creates a pattern that looks like ridges or veins.
+// The caustic function "reveals" the ridges inputting a moving point into the ridge function.
+// --------------------------------------------------------------------
 float ridge(vec2 p) { return 1.0 - abs(2.0 * noise(p) - 1.0); }
 float caustic(vec2 p, float t) {
-  vec2 w = vec2(noise(p * 0.7 + t * 0.15), noise(p * 0.7 - t * 0.12 + 9.0)) - 0.5;
-  p += w * 1.6;                                   // warp, so the lines wobble
-  float a = ridge(p * 1.1 + vec2(t * 0.25, t * 0.18));
-  float b = ridge(p * 1.7 - vec2(t * 0.21, -t * 0.27) + 4.0);
-  return pow(0.5 * (a + b), 9.0) * 2.6;           // high power = thin bright lines
+  t *= 0.25 ;   // slow down the animation
+  // 1. Swirl coordinates using two offset noise fields
+  vec2 warp = vec2(
+    noise(p * 0.7 + t * 0.15),
+    noise(p * 0.7 - t * 0.12 + 9.0)
+  ) - 0.5;
+  p += warp * 1.6;
+
+  // 2. Layer two counter-scrolling ridge webs at different scales
+  float webA = ridge(p * 1.1 + vec2(t * 0.25, t * 0.18));
+  float webB = ridge(p * 1.7 - vec2(t * 0.21, -t * 0.27) + 4.0);
+
+  // 3. Isolate ridge intersections into thin, bright filaments
+  float combined = 0.5 * (webA + webB);
+  return pow(combined, 9.0) * 2.6;
 }
+
 
 uniform vec3  uSigmaSun;
 uniform vec3  uSigmaView;
@@ -162,8 +180,8 @@ vec3 underWaterShading(float fragDepth, float camDepth)
   vec3 dirWaterColor = getDirectionalWaterColor(viewDir, uWaterFogColor, camDepth, uColorDepthRate);
 
   // 1. Caustics
-  vec3 worldN = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
-  float facingUp = abs(worldN.y);
+  //vec3 worldN = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+  float facingUp = max(normalize(vNormal).y, 0.0);   // only caustics on upward-facing surfaces
 
   float c = caustic(vWorldPos.xz * 0.15, uTime);
   float causticFade = exp(-0.05 * fragDepth);          // weaker the deeper the object is
