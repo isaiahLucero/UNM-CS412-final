@@ -3,7 +3,7 @@
 // eye space, inverse-transpose normals, hw5 material uniforms, plus a simple
 // distance fog so the sandbox reads as "underwater".
 
-import { createCube, createCylinder, createSphere, createCone, createTorus }
+import { createCube, createCylinder, createSphere, createCone, createTorus, createPlane }
   from '../src/geometry/primitives.js';
 import { multiply, perspective, transformPoint } from '../src/math/transforms.js';
 import { shaderSettings } from './shaderUI.js';
@@ -42,17 +42,107 @@ vec3 getDirectionalWaterColor(vec3 dir, vec3 baseWaterColor, float camDepth, flo
 }`;
 
 
+const ABOVESEA_VS = `#version 300 es
+in vec3 aPosition;
+in vec3 aNormal;
+
+uniform mat4 uModelView;
+uniform mat4 uWorld;
+uniform mat4 uProjection;
+uniform float t;
+
+out vec3 vPosition;
+out vec3 vNormal;
+
+float random (vec2 st) {
+  return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123);
+}
+
+void main() {
+  vec4 worldPos = uWorld * vec4(aPosition, 1.0);
+
+  float summation = 0.0;
+  float summationX = 0.0;
+  float summationZ = 0.0;
+  float amp = 0.5;
+  float frequency = 2.0 / 5.7;
+  float phase = 2.0 * frequency;
+  int maxWaves = 12;
+
+  for(int i = 0; i < maxWaves; i++){
+    float angle = random(vec2(float(i), 1.0)) * 6.28318;
+    vec2 dir = vec2(cos(angle), sin(angle));
+    
+    float wavePhase = dot(worldPos.xz, dir) * frequency + t * phase;
+    summation += amp * sin(wavePhase);
+    summationX += frequency * dir.x * amp * cos(wavePhase);
+    summationZ += frequency * dir.y * amp * cos(wavePhase);
+
+    amp *= 0.5;
+    frequency *= 1.8;
+    phase *= 1.1;
+  }
+
+  vec3 finalPos = vec3(aPosition.x, aPosition.y + summation, aPosition.z);
+  vec3 finalNrm = normalize(vec3(-summationX * 3.0, 1.0, -summationZ * 3.0));
+
+  vec4 p = uModelView * vec4(finalPos, 1.0);
+  vPosition = p.xyz;
+  vNormal = mat3(uModelView) * finalNrm;
+  gl_Position = uProjection * p;
+}
+`;
+
+const ABOVESEA_FS = `#version 300 es
+precision mediump float;
+
+in vec3 vPosition;
+in vec3 vNormal;
+
+uniform vec3 uLightPos;   // eye space
+uniform vec3 uColor;
+
+out vec4 fragColor;
+
+void main() {
+  vec3 N = normalize(vNormal);
+  if (!gl_FrontFacing) N = -N;
+  vec3 V = normalize(-vPosition);
+  vec3 L = normalize(uLightPos - vPosition);
+  vec3 H = normalize(L + V); // Blinn - Phong
+
+  vec3 Ka = 0.08 * uColor;
+  float diff = max(dot(N, L), 0.0);
+  vec3 diffuse = 1.1 * uColor * diff;
+  vec3 waterColor = Ka + diffuse;
+  
+  float cosTheta = clamp(dot(N,V), 0.0, 1.0);
+  float fresnel = 0.02 + 0.98 * pow(1.0 - cosTheta, 5.0) * 0.25;
+  vec3 skyColor = vec3(0.55, 0.85, 0.98);
+  vec3 surfaceColor = mix(waterColor, skyColor, fresnel * 0.5);
+
+  float shininess = 55.0;
+  float spec = pow(max(dot(N, H), 0.0), shininess);
+  vec3 specular = vec3(0.35, 0.95, 1.0) * spec;
+
+  fragColor = vec4(surfaceColor + specular, 1.0);
+}
+`;
+
 const VERTEX_SHADER = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPosition;
 layout(location=1) in vec3 aNormal;
 uniform mat4 uModel;
+layout(location=2) in vec2 aTexCoord;   // texture coordinates (slot 2, same as createMesh)
 uniform mat4 uModelView;
 uniform mat4 uProjection;
 out vec3 vPosition;
 out vec3 vNormal;
 out vec3 vWorldPos;
+out vec2 vTexCoord;
 void main() {
+  vTexCoord = aTexCoord;                 // passed through untouched, the fragment shader looks them up
   vec4 p = uModelView * vec4(aPosition, 1.0);
   vPosition = p.xyz;
   vWorldPos = (uModel * vec4(aPosition, 1.0)).xyz;
@@ -66,6 +156,15 @@ precision highp float;
 in vec3 vPosition;
 in vec3 vNormal;
 in vec3 vWorldPos;
+in vec2 vTexCoord;
+uniform sampler2D uTexture;   // the material's image, if it has one
+uniform bool uUseTexture;     // false = plain uColor, like before textures existed
+vec3 baseColor;               // this pixel's surface color, set at the top of main()
+uniform vec3 uLightPosA;      // eye space (converted in JS)
+uniform vec3 uLightPosB;
+uniform vec3 uLightColorA;
+uniform vec3 uLightColorB;
+uniform vec3 uAmbient;
 uniform vec3 uColor;
 uniform vec3 uEmissive;
 const float uWaterSurfaceY = 40.0;
@@ -204,6 +303,17 @@ void main()
 
   vec3 finalColor = underWaterShading(fragDepth, camDepth);
   fragColor = vec4(finalColor, 1.0);
+
+  // vec3 N = normalize(vNormal);
+//   if (!gl_FrontFacing) N = -N;               // culling is off; light back faces sensibly
+//   vec3 V = normalize(-vPosition);
+//   // Surface color: the texture's color at this spot if the material has one, otherwise the plain color
+//   baseColor = uUseTexture ? texture(uTexture, vTexCoord).rgb : uColor;
+//   vec3 lit = uAmbient * baseColor + uEmissive;
+//   lit += phongLight(N, V, uLightPosA, uLightColorA);
+//   lit += phongLight(N, V, uLightPosB, uLightColorB);
+//   float fog = 1.0 - exp(-uFogDensity * length(vPosition));
+//   fragColor = vec4(mix(lit, uFogColor, clamp(fog, 0.0, 1.0)), 1.0);
 }
 `;
 
@@ -311,23 +421,40 @@ export function createRenderer(canvas) {
 
   const program = makeProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER);
   const loc = {};
-  for (const k of ['uModel', 'uModelView', 'uProjection', 'uAmbient', 
-    'uColor', 'uDiffuse', 'uSpecular', 'uShininess', 'uEmissive',
-    'uFogDensity', 'uCamPos', 'uSunLightViewPos', 'uSunLightColor',
-    'uSigmaSun', 'uSigmaView', 'uSurfaceFog', 'uDeepFog', 'uColorDepthRate', 
-    'uWaterColor', 'uTime', 'uDepthT']) loc[k] = gl.getUniformLocation(program, k);
+  for (const k of ['uModelView', 'uProjection', 'uLightPosA', 'uLightPosB', 'uLightColorA',
+    'uLightColorB', 'uAmbient', 'uColor', 'uDiffuse', 'uSpecular', 'uShininess', 'uEmissive',
+    'uFogColor', 'uFogDensity', 'uTexture', 'uUseTexture']) loc[k] = gl.getUniformLocation(program, k); 
+
   const skyDomeProgram = makeProgram(gl, SKY_DOME_VS, SKY_DOME_FS);
   const skyDomeLoc = {};
   for (const k of ['uProjection', 'uView', 'uCamPos', 'uWaterColor', 'uCamDepth', 'uColorDepthRate']) 
     skyDomeLoc[k] = gl.getUniformLocation(skyDomeProgram, k);
+  
+  const waterProgram = makeProgram(gl, ABOVESEA_VS, ABOVESEA_FS);
+  gl.useProgram(waterProgram);
+  const watLoc = {};
+  for(const k of ['uModelView', 'uWorld', 'uProjection', 'uLightPos', 'uColor', 
+    't']) watLoc[k] = gl.getUniformLocation(waterProgram, k);
+  gl.useProgram(program);
 
   const meshes = {
     cube: createMesh(gl, createCube()),
     cylinder: createMesh(gl, createCylinder(36, 1)),
     sphere: createMesh(gl, createSphere(32, 18)),
     cone: createMesh(gl, createCone(36, 8)),
-    torus: createMesh(gl, createTorus(0.77, 0.32, 40, 16))
+    torus: createMesh(gl, createTorus(0.77, 0.32, 40, 16)),
+    plane: createMesh(gl, createPlane())
   };
+
+  // Add custom underwater shapes
+ function addMesh(name, shape) {
+  const count = shape.positions.length / 3;
+
+  shape.texCoords = shape.texCoords || new Float32Array(count * 2);
+  shape.tangents = shape.tangents || new Float32Array(count * 3);
+
+  meshes[name] = createMesh(gl, shape);
+}
 
   gl.enable(gl.DEPTH_TEST);
   gl.disable(gl.CULL_FACE);
@@ -413,8 +540,52 @@ export function createRenderer(canvas) {
     gl.uniform1f(loc.uSpecular, mat.specular);
     gl.uniform1f(loc.uShininess, mat.shininess);
     gl.uniform3fv(loc.uEmissive, mat.emissive || [0, 0, 0]);
+    // A material can name a texture (mat.texture = a key given to addTexture). Until that image has
+    // loaded, or if it names none, the plain color is used.
+    const tex = mat.texture && textures[mat.texture];
+    gl.uniform1i(loc.uUseTexture, tex ? 1 : 0);
+    if (tex) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform1i(loc.uTexture, 0);   // the sampler reads from texture unit 0
+    }
     gl.bindVertexArray(mesh.vao);
     gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+  }
+
+  // Loads an image from url and registers it under key, so materials with texture: key get drawn with it.
+  // REPEAT lets texture coordinates past 1 wrap around, so one image tiles across a big surface.
+  // Mipmaps are smaller copies of the image used for far-away surfaces, so distant sand doesn't flicker.
+  const textures = {};
+  function addTexture(key, url) {
+    const image = new Image();
+    image.onload = () => {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      textures[key] = tex;
+    };
+    image.src = url;
+  }
+
+  function drawWater(meshKey, world, mat, t){
+    gl.useProgram(waterProgram);
+    const waterMesh = meshes[meshKey]; 
+    if(!waterMesh) return;
+    gl.uniformMatrix4fv(watLoc.uModelView, false, multiply(view, world));
+    gl.uniformMatrix4fv(watLoc.uWorld, false, world);
+    gl.uniformMatrix4fv(watLoc.uProjection, false, projection);
+    gl.uniform3fv(watLoc.uColor, mat.color);
+    gl.uniform3fv(watLoc.uLightPos, transformPoint(view, [-150, 75, -150]));
+    gl.uniform1f(watLoc.t, t);
+    gl.bindVertexArray(waterMesh.vao);
+    gl.drawElements(gl.TRIANGLES, waterMesh.count, gl.UNSIGNED_SHORT, 0);
+    gl.useProgram(program);
   }
 
   // Registers an extra shape under a new key so drawMesh can draw it (e.g. the sea life's tapered vent).
@@ -465,7 +636,7 @@ function drawSnow(time) {
 
   gl.useProgram(program);   // hand the main program back
 }
-  return { gl, beginFrame, drawMesh, addMesh, drawSnow};
+  return { gl, beginFrame, drawMesh, drawWater, addMesh, addTexture, drawSnow };
 }
 
 function compile(gl, type, source) {
