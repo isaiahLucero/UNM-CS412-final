@@ -34,7 +34,7 @@ try {
 
 const sub = new Submarine({
   position: [0, 0, 0],
-  bounds: { minY: FLOOR_Y + 1.9, maxY: 50 }   // keep the stowed arm off the sandbox floor
+  bounds: { minY: FLOOR_Y + 1.9, maxY: 40 }   // keep the stowed arm off the sandbox floor
 });
 const controls = new KeyboardControls();
 const camera = new FollowCamera(canvas, { floorY: FLOOR_Y });
@@ -190,7 +190,7 @@ function frame(ms) {
   for (const item of scene) {
     if(item.mesh == 'plane'){
       const seaMatrix = translate(p[0], 40, p[2]); // Keep sea moving with subs pos
-      renderer.drawWater(item.mesh, seaMatrix, item.material, t);
+      renderer.drawWater(item.mesh, seaMatrix, item.material, t, camera.eye);
     }
     else renderer.drawMesh(item.mesh, item.matrix, item.material);
   }
