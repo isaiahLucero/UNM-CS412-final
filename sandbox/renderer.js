@@ -5,7 +5,7 @@
 
 import { createCube, createCylinder, createSphere, createCone, createTorus, createPlane, createHemisphere }
   from '../src/geometry/primitives.js';
-import { multiply, perspective, transformPoint } from '../src/math/transforms.js';
+import { multiply, perspective, transformPoint, transformDirection} from '../src/math/transforms.js';
 import { shaderSettings } from './shaderUI.js';
 
 // Shared GLSL function for water rendering, used in both the main fragment shader 
@@ -60,6 +60,10 @@ vec3 applyWaterFog(vec3 color, vec3 waterColor, vec3 sigmaView,
     return mix(result, waterColor, clamp(fog, 0.0, 1.0));
 }`;
 
+const NIGHT_HORIZON = [0.035, 0.055, 0.095];
+const SHARED_HORIZON_GLSL = `
+const vec3 HORIZON_COLOR = vec3(${NIGHT_HORIZON.join(', ')});`;
+
 const SKYBOX_VS = `#version 300 es
 layout(location=0) in vec3 aPosition;
 layout(location=2) in vec2 aTexCoord;
@@ -68,9 +72,11 @@ uniform mat4 uModelView;
 uniform mat4 uProjection;
 
 out vec2 vTexCoord;
+out float vHeight;
 
 void main(){
   vTexCoord = aTexCoord;
+  vHeight = aPosition.y;
   gl_Position = uProjection * uModelView * vec4(aPosition, 1.0);
 }
 `;
@@ -79,12 +85,16 @@ const SKYBOX_FS = `#version 300 es
 precision mediump float;
 
 in vec2 vTexCoord;
+in float vHeight;
 uniform sampler2D uTexture;
+${SHARED_HORIZON_GLSL}
 
 out vec4 fragColor;
 
 void main(){
-  fragColor = texture(uTexture, vTexCoord);
+  vec3 skyColor = texture(uTexture, vTexCoord).rgb;
+  float fade = smoothstep(0.0, 0.2, vHeight);
+  fragColor = vec4(mix(HORIZON_COLOR, skyColor, fade), 1.0);
 }
 `;
 
@@ -168,6 +178,7 @@ uniform float uFadeEnd;
 
 ${SHARED_FOG_GLSL}
 ${SHARED_WATER_GLSL}
+${SHARED_HORIZON_GLSL}
 
 out vec4 fragColor;
 void main() {
@@ -195,7 +206,7 @@ void main() {
   //blend distand water horizon 
   float dist = length(vPosition);
   float horizonFog = clamp((dist - 120.0) / 180.0, 0.0, 1.0);
-  vec3 nightHorizon = vec3(0.015, 0.025, 0.05);
+  vec3 nightHorizon = HORIZON_COLOR;
 
   vec3 color = mix(surfaceColor + specular, nightHorizon, horizonFog);
 
@@ -212,8 +223,9 @@ void main() {
                           uFogDensity, fogScale, viewDistance);
   }
 
+  vec3 edgeColor = (uCamPos.y < uWaterSurfaceY) ? dirWaterColor : nightHorizon;
   float edge = smoothstep(0.6, 0.95, length(vLocalXZ) / 120.0);
-  fragColor = vec4(mix(color, dirWaterColor, edge), 1.0);
+  fragColor = vec4(mix(color, edgeColor, edge), 1.0);
 }`;
 
 const VERTEX_SHADER = `#version 300 es
@@ -244,6 +256,7 @@ const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 in vec3 vPosition;
 in vec3 vNormal;
+in vec3 vWorldNormal;
 in vec3 vWorldPos;
 in vec2 vTexCoord;
 uniform sampler2D uTexture;   // the material's image, if it has one
@@ -334,37 +347,58 @@ uniform vec3  uWaterColor;
 uniform vec3 uSunLightViewPos;
 uniform vec3 uSunLightColor;
 uniform float uFogDensity;
+uniform float uFogScale;
 uniform float uTime;
 uniform vec3 uCamPos;
 ${SHARED_WATER_GLSL}
 ${SHARED_FOG_GLSL}
+
+uniform vec3  uSpotPos;     // eye space
+uniform vec3  uSpotDir;     // eye space, pointing where the light shines
+uniform vec3  uSpotColor;   // intensity baked in, e.g. vec3(3.0, 2.8, 2.3)
+uniform vec2  uSpotCone;    // (cos outer, cos inner)
+vec3 spotLight(vec3 baseColor, vec3 normal, vec3 position) {
+  vec3 toL = uSpotPos - position;
+  float d = length(toL);
+  vec3 L = toL / d;
+
+  float cone = smoothstep(uSpotCone.x, uSpotCone.y, dot(-L, normalize(uSpotDir)));
+  vec3 atten = transmittance(uSigmaView * 3.0, d) / (1.0 + 0.01 * d * d);
+
+  vec3 N = normalize(normal);
+  vec3 H = normalize(L + normalize(-position));
+  float diff = max(dot(N, L), 0.0);
+  float spec = pow(max(dot(N, H), 0.0), uShininess);
+
+  return cone * atten * uSpotColor * (uDiffuse * diff * baseColor + uSpecular * spec);
+}
 
 vec3 underWaterShading(float fragDepth, float camDepth) 
 {
   vec3 toCamera = uCamPos - vWorldPos;
   float viewDistance = length(toCamera);
   float normalizedCamDepth = 1.0 - exp(-uColorDepthRate * camDepth);
-  float fogScale = mix(uSurfaceFog, uDeepFog, normalizedCamDepth);
+  //float fogScale = mix(uSurfaceFog, uDeepFog, normalizedCamDepth);
   vec3 viewDir = normalize(vWorldPos - uCamPos);
   baseColor = uUseTexture ? texture(uTexture, vTexCoord).rgb : uColor;
 
   vec3 dirWaterColor = getDirectionalWaterColor(viewDir, uWaterColor, camDepth, uColorDepthRate);
 
   // 1. Caustics
-  float facingUp = max(normalize(vNormal).y, 0.0);
+  float facingUp = max(normalize(vWorldNormal).y, 0.0);
 
   float c = caustic(vWorldPos.xz * 0.15, uTime);
   float causticFade = exp(-0.05 * fragDepth);        
 
   vec3 attenuatedSunLight = uSunLightColor * transmittance(uSigmaSun, fragDepth);
-  attenuatedSunLight *= 1.0 + 2.0 * c * facingUp * causticFade;
+  attenuatedSunLight *= 1.0 + 0.5 * c * facingUp * causticFade;
 
   // 2. Shading the object using the attenuated sunlight + blinn phong model
   vec3 objectColor = blinnPhongShading(uSunLightViewPos, baseColor, attenuatedSunLight, vNormal, vPosition);
 
   // 3. Mix in water color
-  vec3 finalColor = applyWaterFog(objectColor, dirWaterColor, uSigmaView, uFogDensity, fogScale, viewDistance);
-
+  vec3 finalColor = applyWaterFog(objectColor, dirWaterColor, uSigmaView, uFogDensity, uFogScale, viewDistance);
+  finalColor += spotLight(baseColor, vNormal, vPosition);
   return finalColor;
 }
 
@@ -372,26 +406,18 @@ void main()
 {
   float fragDepth = max(0.0, uWaterSurfaceY - vWorldPos.y);
   float camDepth  = max(0.0, uWaterSurfaceY - uCamPos.y);
-
+  
   if (camDepth > 0.0) {
     vec3 finalColor = underWaterShading(fragDepth, camDepth);
+    finalColor += uEmissive;
     fragColor = vec4(finalColor, 1.0);
   } else {
       baseColor = uUseTexture ? texture(uTexture, vTexCoord).rgb : uColor;
       vec3 finalColor = blinnPhongShading(uSunLightViewPos, baseColor, uSunLightColor, vNormal, vPosition);
+      finalColor += spotLight(baseColor, vNormal, vPosition);
+      finalColor += uEmissive;
       fragColor = vec4(finalColor, 1.0);
     }
-
-  // vec3 N = normalize(vNormal);
-//   if (!gl_FrontFacing) N = -N;               // culling is off; light back faces sensibly
-//   vec3 V = normalize(-vPosition);
-//   // Surface color: the texture's color at this spot if the material has one, otherwise the plain color
-//   baseColor = uUseTexture ? texture(uTexture, vTexCoord).rgb : uColor;
-//   vec3 lit = uAmbient * baseColor + uEmissive;
-//   lit += phongLight(N, V, uLightPosA, uLightColorA);
-//   lit += phongLight(N, V, uLightPosB, uLightColorB);
-//   float fog = 1.0 - exp(-uFogDensity * length(vPosition));
-//   fragColor = vec4(mix(lit, uFogColor, clamp(fog, 0.0, 1.0)), 1.0);
 }
 `;
 
@@ -492,7 +518,7 @@ void main() {
     vec3 color = getDirectionalWaterColor(dir, uWaterColor, uCamDepth, uColorDepthRate);
     fragColor = vec4(color, 1.0);
 }`;
-
+export const MOON_OFFSET = [-150, 120, -250];
 export function createRenderer(canvas) {  
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
   if (!gl) throw new Error('WebGL2 is unavailable. Use an up-to-date Chrome, Firefox or Safari.');
@@ -503,7 +529,8 @@ export function createRenderer(canvas) {
   'uColor', 'uDiffuse', 'uSpecular', 'uShininess', 'uEmissive',
   'uFogDensity', 'uCamPos', 'uSunLightViewPos', 'uSunLightColor',
   'uSigmaSun', 'uSigmaView', 'uSurfaceFog', 'uDeepFog', 'uColorDepthRate', 
-  'uWaterColor', 'uTime', 'uDepthT', 'uTexture', 'uUseTexture', 'uWaterSurfaceY']) loc[k] = gl.getUniformLocation(program, k);
+  'uWaterColor', 'uTime', 'uDepthT', 'uTexture', 'uUseTexture', 'uWaterSurfaceY', 
+  'uFogScale', 'uSpotPos', 'uSpotDir', 'uSpotColor', 'uSpotCone']) loc[k] = gl.getUniformLocation(program, k);
 
   const skyDomeProgram = makeProgram(gl, SKY_DOME_VS, SKY_DOME_FS);
   const skyDomeLoc = {};
@@ -511,16 +538,18 @@ export function createRenderer(canvas) {
     skyDomeLoc[k] = gl.getUniformLocation(skyDomeProgram, k);
   
   const waterProgram = makeProgram(gl, ABOVESEA_VS, ABOVESEA_FS);
-  const skyProgram = makeProgram(gl, SKYBOX_VS, SKYBOX_FS);
-  gl.useProgram(skyProgram);
-  const skyLoc = {};
-  for(const k of ['uModelView', 'uProjection', 'uTexture']) skyLoc[k] = gl.getUniformLocation(skyProgram, k);
-  gl.useProgram(waterProgram);
   const watLoc = {};
   for (const k of ['uModelView', 'uWorld', 'uProjection', 'uLightPos', 'uColor',
   'uWaterColor', 'uFogDensity', 'uCamDepth', 'uWaterSurfaceY', 't',
   'uCamPos', 'uSigmaView', 'uColorDepthRate', 'uSurfaceFog', 'uDeepFog'])
     watLoc[k] = gl.getUniformLocation(waterProgram, k);
+
+  const skyProgram = makeProgram(gl, SKYBOX_VS, SKYBOX_FS);
+  gl.useProgram(skyProgram);
+  const skyLoc = {};
+  for(const k of ['uModelView', 'uProjection', 'uTexture']) skyLoc[k] = gl.getUniformLocation(skyProgram, k);
+  gl.useProgram(waterProgram);
+
   gl.useProgram(program);
 
   const snowProgram = makeProgram(gl, SNOW_VS, SNOW_FS);   // your helper, same argument order
@@ -570,7 +599,7 @@ export function createRenderer(canvas) {
   let depthT;
   let water;
   // lights: [{ position (world), color }, { ... }]
-  function beginFrame(viewMatrix, lights, camPosition, time) {
+  function beginFrame(viewMatrix, lights, lamp, camPosition, time) {
     resize();
     view = viewMatrix;
 
@@ -579,10 +608,16 @@ export function createRenderer(canvas) {
     depthT = 1 - Math.exp(-shaderSettings.colorDepthRate * camDepth); // one depthT for everything
     water = shaderSettings.shallowWater.map((s, i) => s + (shaderSettings.deepWater[i] - s) * depthT);
 
-    gl.clearColor(water[0], water[1], water[2], 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    frameState.water = water;
+    frameState.fogScale = shaderSettings.surfaceFog + (shaderSettings.deepFog - shaderSettings.surfaceFog) * depthT;
+    frameState.camPosition = camPosition;
 
-    drawSkyDome(camPosition);
+    // in beginFrame, after computing camDepth/water:
+    const aboveWater = camDepth <= 0;
+    const bg = aboveWater ? NIGHT_HORIZON : water;
+    gl.clearColor(bg[0], bg[1], bg[2], 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (!aboveWater) drawSkyDome();
 
     gl.useProgram(program);
     gl.uniformMatrix4fv(loc.uProjection, false, projection);
@@ -603,10 +638,12 @@ export function createRenderer(canvas) {
     gl.uniform1f(loc.uColorDepthRate, shaderSettings.colorDepthRate);
     gl.uniform3fv(loc.uWaterColor, water);
     gl.uniform1f(loc.uWaterSurfaceY, WATER_SURFACE_Y);
+    gl.uniform1f(loc.uFogScale, frameState.fogScale);
     gl.uniform1f(loc.uTime, time);
-    frameState.water = water;
-    frameState.fogScale = shaderSettings.surfaceFog + (shaderSettings.deepFog - shaderSettings.surfaceFog) * depthT;
-    frameState.camPosition = camPosition;
+    gl.uniform3fv(loc.uSpotPos, transformPoint(view, lamp.position));
+    gl.uniform3fv(loc.uSpotDir, transformDirection(view, lamp.direction));
+    gl.uniform3fv(loc.uSpotColor, [3.0, 2.8, 2.3]);
+    gl.uniform2f(loc.uSpotCone, Math.cos(22 * Math.PI/180), Math.cos(12 * Math.PI/180));
   }
 
   function drawMesh(meshKey, world, mat) {
@@ -661,7 +698,8 @@ export function createRenderer(canvas) {
     gl.uniformMatrix4fv(watLoc.uWorld, false, world);
     gl.uniformMatrix4fv(watLoc.uProjection, false, projection);
     gl.uniform3fv(watLoc.uColor, mat.color);
-    gl.uniform3fv(watLoc.uLightPos, transformPoint(view, [world[12]-150, 120, world[14]-250]));
+    gl.uniform3fv(watLoc.uLightPos, transformPoint(view, [world[12] + 
+      MOON_OFFSET[0], MOON_OFFSET[1], world[14] + MOON_OFFSET[2]]));
     gl.uniform1f(watLoc.t, t);
     gl.uniform3fv(watLoc.uWaterColor, water);
     gl.uniform1f(watLoc.uFogDensity, shaderSettings.fogDensity);
@@ -702,15 +740,15 @@ export function createRenderer(canvas) {
 
   // Registers an extra shape under a new key so drawMesh can draw it (e.g. the sea life's tapered vent).
   // data is the same format as the primitives: { positions, normals, tangents, texCoords, indices }.
-  function addMesh(key, data) {
-    meshes[key] = createMesh(gl, data);
-  }
+  // function addMesh(key, data) {
+  //   meshes[key] = createMesh(gl, data);
+  // }
 
   const frameState = { water: [0, 0, 0], fogScale: 1, camPosition: [0, 0, 0] };
   const SNOW = {
   amount: 1.0,       // 0..1, fraction of the 3000 particles shown
-  size: 5.0,         // bigger = larger specks
-  brightness: 0.8,   // 0 = same as water color, 1 = pale blue-white
+  size: 2.5,         // bigger = larger specks
+  brightness: 0.5,   // 0 = same as water color, 1 = pale blue-white
   sinkSpeed: 0.3,    // units per second
   box: 50.0,         // size of the wrap-around cube around the camera
   };
@@ -735,14 +773,14 @@ export function createRenderer(canvas) {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     gl.bindVertexArray(null);
-    gl.drawArrays(gl.POINTS, 0, 3000);
+    gl.drawArrays(gl.POINTS, 0, 1000);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
 
     gl.useProgram(program);   // hand the main program back
   }
 
-  function drawSkyDome(camPos) {
+  function drawSkyDome() {
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
 

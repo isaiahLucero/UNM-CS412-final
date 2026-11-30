@@ -3,11 +3,10 @@
 
 import { Submarine, KeyboardControls } from '../src/submarine/index.js';
 import { compose, translate, scale, rotateX, add } from '../src/math/transforms.js';
-import { createRenderer } from './renderer.js';
+import { createRenderer, MOON_OFFSET } from './renderer.js';
 import { FollowCamera } from './follow-camera.js';
 import { buildTestScene, FLOOR_Y } from './test-objects.js';
 import { initShadingUI } from './shaderUI.js';
-initShadingUI();
 import { cylinderObstacle } from '../src/creatures/creatures.js';
 import { createSpawner, scatterScenery } from '../src/creatures/spawner.js';
 import { createSeaLife } from '../src/creatures/sea-life.js';
@@ -130,6 +129,8 @@ const markerMat = (emissive) => ({ color: [0, 0, 0], diffuse: 0, specular: 0, sh
 const CLAW_TIP_MAT = markerMat([0.2, 1.0, 0.9]);
 const BEAM_MAT = markerMat([1.0, 0.9, 0.5]);
 
+initShadingUI();
+
 const hud = {
   speed: document.getElementById('hudSpeed'),
   depth: document.getElementById('hudDepth'),
@@ -176,15 +177,21 @@ function frame(ms) {
 
   // Sandbox lights ride along with the sub so it's always readable.
   const p = sub.getPosition();
+  const forward = sub.getForward();
   renderer.beginFrame(view, [
     { position: add(p, [6, 10, 5]), color: [1.0, 0.92, 0.8] },
     { position: add(p, [-8, 4, -7]), color: [0.35, 0.6, 0.9] },
-    { position: [0.0, 60.0, 0.0], color: [1.0, 1.0, 1.0]}
-  ], camera.eye, t);
+    { position: add([p[0], 0, p[2]], MOON_OFFSET), color: [0.2, 0.3, 0.45] }
+  ], {position: p, direction: forward}, camera.eye, t);
 
   // sky box render
   const skyMatrix = compose(translate(p[0], 40, p[2]), scale(300, 300, 300)); 
   renderer.drawSky(skyMatrix, 'sky');
+
+  const moonMat = { color: [0, 0, 0], 
+    diffuse: 0.0, specular: 0.0, shininess: 1, emissive: [0.9, 0.92, 0.85] };
+  const moonMatrix = compose(translate(...add([p[0], 0, p[2]], MOON_OFFSET)), scale(9, 9, 9));
+  renderer.drawMesh('sphere', moonMatrix, moonMat);
 
   seabed.forEachDrawable((mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material), p);  // seabed tiles around the sub
   for (const item of scene) {
@@ -198,7 +205,7 @@ function frame(ms) {
   seaLife.forEachDrawable(t, (mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material),
                           { offsets: seabed.tilesAround(p), center: p });  // sea life, scenery repeated with the floor
 
-  renderer.drawSnow(performance.now() / 1000);
+  renderer.drawSnow(t);
 
   // Draw underwater objects
   ocean.forEachDrawable(t, (mesh, matrix, mat) => {
