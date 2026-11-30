@@ -193,10 +193,20 @@ function frame(ms) {
   const moonMatrix = compose(translate(...add([p[0], 0, p[2]], MOON_OFFSET)), scale(9, 9, 9));
   renderer.drawMesh('sphere', moonMatrix, moonMat);
 
+    // snapping x and z pos to closet segment for planes
+    const planeLength = 600;
+    const sideSeg = Math.ceil(Math.sqrt(60000));
+    const step = planeLength / sideSeg;
+
+    const snapX = Math.floor(p[0] / step) * step;
+    const snapZ = Math.floor(p[2] / step) * step;
+
+    const seaMatrix = translate(snapX, 40, snapZ);
+
+
   seabed.forEachDrawable((mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material), p);  // seabed tiles around the sub
   for (const item of scene) {
     if(item.mesh == 'plane'){
-      const seaMatrix = translate(p[0], 40, p[2]); // Keep sea moving with subs pos
       renderer.drawWater(item.mesh, seaMatrix, item.material, t, camera.eye);
     }
     else renderer.drawMesh(item.mesh, item.matrix, item.material);

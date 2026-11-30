@@ -191,7 +191,7 @@ void main() {
 
   vec3 Ka = 0.25 * uColor;
   float diff = max(dot(N, L), 0.0);
-  vec3 diffuse = 1.2 * uColor * diff;
+  vec3 diffuse = 0.45 * uColor * diff;
   vec3 waterColor = Ka + diffuse;
   
   float cosTheta = clamp(dot(N,V), 0.0, 1.0);
@@ -199,9 +199,9 @@ void main() {
   vec3 skyColor = vec3(0.05, 0.10, 0.18);
   vec3 surfaceColor = mix(waterColor, skyColor, fresnel * 0.7);
 
-  float shininess = 85.0;
+  float shininess = 180.0;
   float spec = pow(max(dot(N, H), 0.0), shininess);
-  vec3 specular = vec3(0.45, 0.65, 0.85) * spec * 1.4;
+  vec3 specular = vec3(0.45, 0.65, 0.85) * spec * 0.75;
 
   //blend distand water horizon 
   float dist = length(vPosition);
