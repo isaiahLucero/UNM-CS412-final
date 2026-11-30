@@ -115,48 +115,64 @@
       fishPart('sphere', fishHead,
         0.35, 0.05, 0, 0.85, 0.62, 0.5);
 
-      // Mouth and jaw
+            // Mouth and jaw
       fishPart('sphere', mouth,
-        0.95, -0.25, 0.35, 0.34, 0.24, 0.15);
+        0.95, -0.25, 0, 0.34, 0.24, 0.28);
 
       fishPart('sphere', fishJaw,
-        0.95, -0.46, 0.32, 0.37, 0.10, 0.19);
+        0.95, -0.46, 0, 0.37, 0.10, 0.30);
 
-      // Eye
+      // Eyes on both sides
       fishPart('sphere', eye,
         0.58, 0.29, 0.48, 0.10, 0.10, 0.07);
 
       fishPart('sphere', pupil,
         0.60, 0.29, 0.54, 0.045, 0.045, 0.03);
 
-      // Teeth
-      for (let i = 0; i < 4; i++) {
-        let tx = 0.78 + i * 0.14;
+      fishPart('sphere', eye,
+        0.58, 0.29, -0.48, 0.10, 0.10, 0.07);
 
-        add('cone', teeth, t =>
-          compose(
-            fish(t),
-            translate(tx, -0.15, 0.49),
-            rotateZ(Math.PI),
-            scale(0.04, 0.12, 0.04)
-          )
-        );
+      fishPart('sphere', pupil,
+        0.60, 0.29, -0.54, 0.045, 0.045, 0.03);
 
-        add('cone', teeth, t =>
-          part(
-            fish(t),
-            tx, -0.42, 0.49,
-            0.04, 0.12, 0.04
-          )
-        );
+      // Teeth on both sides
+      for (let i = 0; i < 3; i++) {
+        let tx = 0.85 + i * 0.11;
+
+        for (let side of [-1, 1]) {
+          // Upper teeth
+          add('cone', teeth, t =>
+            compose(
+              fish(t),
+              translate(tx, -0.18, side * 0.23),
+              rotateZ(Math.PI),
+              scale(0.045, 0.065, 0.045)
+            )
+          );
+
+          // Lower teeth
+          add('cone', teeth, t =>
+            part(
+              fish(t),
+              tx, -0.37, side * 0.23,
+              0.045, 0.065, 0.045
+            )
+          );
+        }
       }
+
 
       // Fins
       fishPart('triangle', fishFin,
         -0.15, 0.53, 0, 0.68, 0.55, 1);
 
+      // side fin - right
       fishPart('triangle', fishFin,
         -0.4, -0.2, 0.47, 0.6, 0.48, 1);
+
+      // side fin - left
+      fishPart('triangle', fishFin,
+        -0.4, -0.2, -0.47, 0.6, 0.48, 1);
 
       // Moving tail
       function tail(t) {
