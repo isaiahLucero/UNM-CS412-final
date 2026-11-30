@@ -13,6 +13,7 @@ import { createSpawner, scatterScenery } from '../src/creatures/spawner.js';
 import { createSeaLife } from '../src/creatures/sea-life.js';
 import { SEA_MESHES } from '../src/creatures/sea-shapes.js';
 import { createSeabed, SEABED_MESH, SAND_TEXTURE, SAND_IMAGE } from '../src/seabed/seabed.js';
+
 import '../src/underwater-world/ocean-math.js';
 import '../src/underwater-world/ocean-shapes.js';
 import '../src/underwater-world/ocean-objects.js';
@@ -63,6 +64,8 @@ const seabed = createSeabed({
 renderer.addMesh(SEABED_MESH, seabed.mesh);
 renderer.addTexture(SAND_TEXTURE, SAND_IMAGE);   // the sand image; plain sand color shows until it loads
 // ---------- end of seabed setup ----------
+
+renderer.addTexture('sky', '../assets/sky/night-sky.png')
 
 
 // ---------- Sea life: fish, schools, jellyfish, coral and vents (src/creatures) ----------
@@ -179,7 +182,10 @@ function frame(ms) {
     { position: [0.0, 60.0, 0.0], color: [1.0, 1.0, 1.0]}
   ], camera.eye, t);
 
-  for (const item of scene) renderer.drawMesh(item.mesh, item.matrix, item.material);
+  // sky box render
+  const skyMatrix = compose(translate(p[0], 40, p[2]), scale(300, 300, 300)); 
+  renderer.drawSky(skyMatrix, 'sky');
+
   seabed.forEachDrawable((mesh, matrix, material) => renderer.drawMesh(mesh, matrix, material), p);  // seabed tiles around the sub
   for (const item of scene) {
     if(item.mesh == 'plane'){
