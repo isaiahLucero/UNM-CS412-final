@@ -163,3 +163,37 @@ export function createPlane(segments=60000, length=240){
 
   return packMesh(p,n,t,u,ind);
 }
+
+export function createHemisphere(r = 6, vSteps = 32, uSteps = 32){
+  const p=[],n=[],t=[],u=[],ind=[];
+
+  for(let i = 0; i <= vSteps; i++){
+    const phi = (i / vSteps) * (Math.PI / 2);
+    const sinphi = Math.sin(phi);
+    const cosphi = Math.cos(phi);
+    const y = r * cosphi;
+    for(let j = 0; j <= uSteps; j++){
+      const theta = (j / uSteps) * Math.PI * 2;
+      const costheta = Math.cos(theta);
+      const sintheta = Math.sin(theta);
+      const x = (r * sinphi) * costheta;
+      const z = (r * sinphi) * sintheta;
+
+      p.push(x, y, z);
+      n.push(-sinphi * costheta, -cosphi, -sinphi * sintheta); // having normals point inside to place the .txt on inside of hemisphere
+      t.push(-sintheta, 0, costheta);
+      u.push(j / uSteps, 1 - i / vSteps);
+    }
+  }
+
+  for(let i = 0; i < vSteps; i++){
+      for(let j = 0; j < uSteps; j++){
+          const k1 = (i * (uSteps + 1)) + j;
+          const k2 = k1 + uSteps + 1;
+          ind.push(k1, k2, k1 + 1);
+          ind.push(k2, k2 + 1, k1 + 1);
+      }
+  }
+
+  return packMesh(p, n, t, u, ind);
+}

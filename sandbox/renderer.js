@@ -3,9 +3,37 @@
 // eye space, inverse-transpose normals, hw5 material uniforms, plus a simple
 // distance fog so the sandbox reads as "underwater".
 
-import { createCube, createCylinder, createSphere, createCone, createTorus, createPlane }
+import { createCube, createCylinder, createSphere, createCone, createTorus, createPlane, createHemisphere }
   from '../src/geometry/primitives.js';
 import { multiply, perspective, transformPoint } from '../src/math/transforms.js';
+
+const SKYBOX_VS = `#version 300 es
+layout(location=0) in vec3 aPosition;
+layout(location=2) in vec2 aTexCoord;
+
+uniform mat4 uModelView;
+uniform mat4 uProjection;
+
+out vec2 vTexCoord;
+
+void main(){
+  vTexCoord = aTexCoord;
+  gl_Position = uProjection * uModelView * vec4(aPosition, 1.0);
+}
+`;
+
+const SKYBOX_FS = `#version 300 es
+precision mediump float;
+
+in vec2 vTexCoord;
+uniform sampler2D uTexture;
+
+out vec4 fragColor;
+
+void main(){
+  fragColor = texture(uTexture, vTexCoord);
+}
+`;
 
 const ABOVESEA_VS = `#version 300 es
 in vec3 aPosition;
@@ -71,26 +99,33 @@ out vec4 fragColor;
 
 void main() {
   vec3 N = normalize(vNormal);
-  if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(-vPosition);
   vec3 L = normalize(uLightPos - vPosition);
   vec3 H = normalize(L + V); // Blinn - Phong
 
-  vec3 Ka = 0.08 * uColor;
+  if (dot(N, V) < 0.0) N = -N;
+
+  vec3 Ka = 0.25 * uColor;
   float diff = max(dot(N, L), 0.0);
-  vec3 diffuse = 1.1 * uColor * diff;
+  vec3 diffuse = 1.2 * uColor * diff;
   vec3 waterColor = Ka + diffuse;
   
   float cosTheta = clamp(dot(N,V), 0.0, 1.0);
-  float fresnel = 0.02 + 0.98 * pow(1.0 - cosTheta, 5.0) * 0.25;
-  vec3 skyColor = vec3(0.55, 0.85, 0.98);
-  vec3 surfaceColor = mix(waterColor, skyColor, fresnel * 0.5);
+  float fresnel = 1.0 * pow(1.0 - cosTheta, 4.0);
+  vec3 skyColor = vec3(0.05, 0.10, 0.18);
+  vec3 surfaceColor = mix(waterColor, skyColor, fresnel * 0.7);
 
-  float shininess = 55.0;
+  float shininess = 85.0;
   float spec = pow(max(dot(N, H), 0.0), shininess);
-  vec3 specular = vec3(0.35, 0.95, 1.0) * spec;
+  vec3 specular = vec3(0.45, 0.65, 0.85) * spec * 1.4;
 
-  fragColor = vec4(surfaceColor + specular, 1.0);
+  //blend distand water horizon 
+  float dist = length(vPosition);
+  float horizonFog = clamp((dist - 120.0) / 180.0, 0.0, 1.0);
+  vec3 nightHorizon = vec3(0.015, 0.025, 0.05);
+
+  vec3 finalColor = mix(surfaceColor + specular, nightHorizon, horizonFog);
+  fragColor = vec4(finalColor, 1.0);
 }
 `;
 
@@ -170,6 +205,10 @@ export function createRenderer(canvas) {
 
   const program = makeProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER);
   const waterProgram = makeProgram(gl, ABOVESEA_VS, ABOVESEA_FS);
+  const skyProgram = makeProgram(gl, SKYBOX_VS, SKYBOX_FS);
+  gl.useProgram(skyProgram);
+  const skyLoc = {};
+  for(const k of ['uModelView', 'uProjection', 'uTexture']) skyLoc[k] = gl.getUniformLocation(skyProgram, k);
   gl.useProgram(waterProgram);
   const watLoc = {};
   for(const k of ['uModelView', 'uWorld', 'uProjection', 'uLightPos', 'uColor', 
@@ -186,8 +225,9 @@ export function createRenderer(canvas) {
     sphere: createMesh(gl, createSphere(32, 18)),
     cone: createMesh(gl, createCone(36, 8)),
     torus: createMesh(gl, createTorus(0.77, 0.32, 40, 16)),
-    plane: createMesh(gl, createPlane())
-  };
+    plane: createMesh(gl, createPlane(60000, 600)),
+    hemiSphere: createMesh(gl, createHemisphere(1, 32, 16))
+  }; 
 
   // Add custom underwater shapes
  function addMesh(name, shape) {
@@ -280,10 +320,31 @@ export function createRenderer(canvas) {
     gl.uniformMatrix4fv(watLoc.uWorld, false, world);
     gl.uniformMatrix4fv(watLoc.uProjection, false, projection);
     gl.uniform3fv(watLoc.uColor, mat.color);
-    gl.uniform3fv(watLoc.uLightPos, transformPoint(view, [-150, 75, -150]));
+    gl.uniform3fv(watLoc.uLightPos, transformPoint(view, [world[12]-150, 120, world[14]-250]));
     gl.uniform1f(watLoc.t, t);
     gl.bindVertexArray(waterMesh.vao);
     gl.drawElements(gl.TRIANGLES, waterMesh.count, gl.UNSIGNED_SHORT, 0);
+    gl.useProgram(program);
+  }
+
+  function drawSky(world, textureKey){
+    const tex = textures[textureKey];
+    if (!tex) return;
+
+    gl.useProgram(skyProgram);
+    gl.depthMask(false);
+
+    gl.uniformMatrix4fv(skyLoc.uModelView, false, multiply(view, world));
+    gl.uniformMatrix4fv(skyLoc.uProjection, false, projection);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(skyLoc.uTexture, 0);
+
+    gl.bindVertexArray(meshes.hemiSphere.vao);
+    gl.drawElements(gl.TRIANGLES, meshes.hemiSphere.count, gl.UNSIGNED_SHORT, 0);
+
+    gl.depthMask(true);
     gl.useProgram(program);
   }
 
@@ -293,7 +354,7 @@ export function createRenderer(canvas) {
     meshes[key] = createMesh(gl, data);
   }
 
-  return { gl, beginFrame, drawMesh, drawWater, addMesh, addTexture };
+  return { gl, beginFrame, drawMesh, drawWater, drawSky, addMesh, addTexture };
 }
 
 function compile(gl, type, source) {
