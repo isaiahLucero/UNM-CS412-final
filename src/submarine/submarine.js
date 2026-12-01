@@ -7,8 +7,8 @@ import { RoboticArm } from './robotic-arm.js';
 import { transformDirection, normalize, getTranslation } from '../math/transforms.js';
 
 export const SUBMARINE_DEFAULTS = {
-  thrustAccel: 20.0,       // m/s² at full throttle (W/S)
-  verticalAccel: 20.0,     // m/s² at full ascend/descend (Space/Shift)
+  thrustAccel: 7.0,       // m/s² at full throttle (W/S)
+  verticalAccel: 7.0,     // m/s² at full ascend/descend (Space/Shift)
   turnAccel: 2.4,         // rad/s² at full turn (A/D)
   forwardDamping: 0.8,    // 1/s along the hull's heading → top speed ≈ thrustAccel / forwardDamping
   lateralDamping: 4.0,    // 1/s sideways; much stronger so the sub doesn't slide after turning

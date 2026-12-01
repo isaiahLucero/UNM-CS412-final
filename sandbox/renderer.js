@@ -395,6 +395,7 @@ vec3 underWaterShading(float fragDepth, float camDepth)
 
   // 2. Shading the object using the attenuated sunlight + blinn phong model
   vec3 objectColor = blinnPhongShading(uSunLightViewPos, baseColor, attenuatedSunLight, vNormal, vPosition);
+  objectColor += uEmissive;
 
   // 3. Mix in water color
   vec3 finalColor = applyWaterFog(objectColor, dirWaterColor, uSigmaView, uFogDensity, uFogScale, viewDistance);
@@ -409,7 +410,6 @@ void main()
   
   if (camDepth > 0.0) {
     vec3 finalColor = underWaterShading(fragDepth, camDepth);
-    finalColor += uEmissive;
     fragColor = vec4(finalColor, 1.0);
   } else {
       baseColor = uUseTexture ? texture(uTexture, vTexCoord).rgb : uColor;
@@ -642,7 +642,7 @@ export function createRenderer(canvas) {
     gl.uniform1f(loc.uTime, time);
     gl.uniform3fv(loc.uSpotPos, transformPoint(view, lamp.position));
     gl.uniform3fv(loc.uSpotDir, transformDirection(view, lamp.direction));
-    gl.uniform3fv(loc.uSpotColor, [3.0, 2.8, 2.3]);
+    gl.uniform3fv(loc.uSpotColor, lamp.on ? [3.0, 2.8, 2.3] : [0.0, 0.0, 0.0]);
     gl.uniform2f(loc.uSpotCone, Math.cos(22 * Math.PI/180), Math.cos(12 * Math.PI/180));
   }
 

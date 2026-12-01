@@ -44,6 +44,14 @@ window.addEventListener('keydown', e => {
     camera.toggleView();
   }
 });
+
+let flashlightOn = false;
+window.addEventListener('keydown', e => {
+  if (e.code === 'KeyF' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    flashlightOn = !flashlightOn;
+  }
+});
+
 const scene = buildTestScene();
 
 
@@ -182,7 +190,7 @@ function frame(ms) {
     { position: add(p, [6, 10, 5]), color: [1.0, 0.92, 0.8] },
     { position: add(p, [-8, 4, -7]), color: [0.35, 0.6, 0.9] },
     { position: add([p[0], 0, p[2]], MOON_OFFSET), color: [0.2, 0.3, 0.45] }
-  ], {position: p, direction: forward}, camera.eye, t);
+  ], {position: p, direction: forward, on: flashlightOn}, camera.eye, t);
 
   // sky box render
   const skyMatrix = compose(translate(p[0], 40, p[2]), scale(300, 300, 300)); 
