@@ -103,7 +103,7 @@ updateObstacles(sub.getPosition());
 const spawner = createSpawner(seaLife, {
   center: () => sub.getPosition(),
   floorY: FLOOR_Y,
-  ceilingY: 40,                                       // same as the sub's maxY, the top of the water here
+  ceilingY: 36,                                       // same as the sub's maxY, the top of the water here
   obstacles                                           // no bounds: the floor never ends
 });
 
