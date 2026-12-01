@@ -195,15 +195,15 @@ void main() {
   vec3 waterColor = Ka + diffuse;
   
   float cosTheta = clamp(dot(N,V), 0.0, 1.0);
-  float fresnel = 1.0 * pow(1.0 - cosTheta, 4.0);
+  float fresnel =  0.02 + (1.0 - 0.02) * pow(1.0 - cosTheta, 5.0);
   vec3 skyColor = vec3(0.05, 0.10, 0.18);
-  vec3 surfaceColor = mix(waterColor, skyColor, fresnel * 0.7);
+  vec3 surfaceColor = mix(waterColor, skyColor, fresnel);
 
   float shininess = 180.0;
   float spec = pow(max(dot(N, H), 0.0), shininess);
   vec3 specular = vec3(0.45, 0.65, 0.85) * spec * 0.75;
 
-  //blend distand water horizon 
+  //blend distant water into horizon 
   float dist = length(vPosition);
   float horizonFog = clamp((dist - 120.0) / 180.0, 0.0, 1.0);
   vec3 nightHorizon = HORIZON_COLOR;
