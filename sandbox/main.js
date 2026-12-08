@@ -32,7 +32,7 @@ try {
 }
 
 const sub = new Submarine({
-  position: [0, 0, 0],
+  position: [0, 40, 0],
   bounds: { minY: FLOOR_Y + 1.9, maxY: 40 }   // keep the stowed arm off the sandbox floor
 });
 const controls = new KeyboardControls();
